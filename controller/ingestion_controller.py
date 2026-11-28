@@ -81,7 +81,10 @@ class IngestionController:
         titulo_exibicao = nome_exibicao or self.gerar_nome_exibicao(caminho)
         arquivo_original = caminho.name
 
+        print(f"[Ingestion] Iniciando ingestão de '{arquivo_original}' (id='{dash_id}')")
+
         # Etapa 0: Leitura e sanitização
+        print("[Ingestion] Etapa 1/6: Lendo e sanitizando planilha...")
         df_bruto = GenericDataSanitizer.extract_from_file(caminho)
         df_sanitizado = GenericDataSanitizer.sanitize(df_bruto)
         self._notificar(on_progress, 0, 33, "Arquivo lido")
@@ -96,21 +99,30 @@ class IngestionController:
                 if pd.api.types.is_object_dtype(df_final[col])
                 or pd.api.types.is_string_dtype(df_final[col])
             ]
+            print(f"[Ingestion] Etapa 2/6: Normalizando {len(colunas_texto)} coluna(s) de texto...")
             for col in colunas_texto:
                 df_final = self.normalizer.normalize_column(df_final, col_name=col)
             normalizacoes = dict(self.normalizer.mappings)
+        else:
+            print("[Ingestion] Etapa 2/6: Normalização semântica ignorada.")
 
+        print("[Ingestion] Etapa 3/6: Mapeando entidades da planilha...")
         mapeamento = self.mapper.mapear_entidades(df_final)
+
+        print("[Ingestion] Etapa 4/6: Classificando perfil de negócio...")
         perfil, origem_classificacao = self.classifier.classificar_planilha_com_origem(
             df_final, mapa=mapeamento
         )
+        print(f"[Ingestion] Perfil classificado: '{perfil}' (origem: {origem_classificacao})")
         self._notificar(on_progress, 1, 66, "Interpretação dos dados")
 
         # Etapa 2: Persistência no banco e criação do _schema.json
+        print(f"[Ingestion] Etapa 5/6: Gravando dados no banco '{dash_id}.db'...")
         repository = GenericDatabaseRepository(dash_id)
         repository.inserir_extremidades(df_final, mapeamento)
         repository.inserir_vendas(df_final, mapeamento, salvar_schema=False)
 
+        print(f"[Ingestion] Etapa 6/6: Salvando schema '{dash_id}_schema.json'...")
         schema_path = self.classifier.salvar_perfil_schema(
             nome_dashboard=dash_id,
             perfil=perfil,
@@ -120,6 +132,7 @@ class IngestionController:
             origem_classificacao=origem_classificacao,
             normalizacoes=normalizacoes,
         )
+        print(f"[Ingestion] Concluído! Schema salvo em: {schema_path}")
         self._notificar(on_progress, 2, 100, "Criação dos gráficos")
 
         schema_data = json.loads(schema_path.read_text(encoding="utf-8"))

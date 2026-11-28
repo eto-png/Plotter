@@ -57,7 +57,12 @@ class Home(QtWidgets.QWidget):
 
     #Função para abrir o explorador de arquivos e selecionar o arquivo.
     def open_explorer(self):
-        filePath, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Selecione a planilha", "", "Arquivos de Excel (*.xlsx *.xls)")
+        filePath, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self,
+            "Selecione a planilha",
+            "",
+            "Planilhas (*.xlsx *.xls *.csv)",
+        )
 
         #Só para testar se ta pegando o caminho do arquivo
         if filePath:
