@@ -762,3 +762,35 @@ class CardFiltro(BaseGrafico):
 
     def paintEvent(self, event):
         super().paintEvent(event)
+
+
+class CardTitulo(QWidget):
+    """Banner de título do dashboard — ocupa largura total (colspan 3) e exibe
+    apenas o nome do dashboard centralizado, sem barra de título interna."""
+
+    def __init__(self, parent=None, titulo_dashboard: str = ""):
+        super().__init__(parent)
+        self.settings = QSettings("TCC", "Plotter")
+        self.tema = TemaEscuro() if str(self.settings.value("theme", "dark")).lower() == "dark" else TemaClaro()
+        self.titulo_dashboard = titulo_dashboard
+        self.fonte = "Poppins"
+        self.setMinimumHeight(52)
+
+    # ------------------------------------------------------------------
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        # Fundo arredondado
+        cor_fundo = QColor(self.tema.FUNDO_CARD)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()), 6, 6)
+        painter.fillPath(path, QBrush(cor_fundo))
+
+        # Texto centrado
+        font = QFont(self.fonte, 14, QFont.Weight.Medium)
+        painter.setFont(font)
+        painter.setPen(QColor(self.tema.TEXTO_PRINCIPAL))
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.titulo_dashboard)
+
+        painter.end()
