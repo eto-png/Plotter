@@ -40,14 +40,26 @@
   color: #8C8A8A;
 }
 
-#sidebar[mode="dashboard"] #btnConfig:hover, #btnNewDash:hover, #btnPDF:hover, #btnJPG:hover {
+#sidebar[mode="dashboard"] #btnConfig:hover, #btnNewDash:hover {
   color: #8C8A8A;
+}
+
+#btnDashItem {
+  padding-left: 10px;
+  border-radius: 5px;
 }
 
 #btnDashItem:hover {
   background-color: #2b2d38;
+}
+
+#btnPDF, #btnJPG {
   padding-left: 10px;
   border-radius: 5px;
+}
+
+#btnPDF:hover, #btnJPG:hover {
+  background-color: #2b2d38;
 }
 
 #btnNewDash {

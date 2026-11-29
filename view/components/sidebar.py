@@ -4,6 +4,35 @@ from config.paths import DASHBOARD_MODELS_DIR, DASHBOARDS_DIR, FONTS_DIR, IMAGES
 from PySide6 import QtCore, QtGui, QtWidgets
 from config.locales import languages
 
+class ElidedButton(QtWidgets.QPushButton):
+  """Botão que encurta visualmente textos longos sem perder o texto completo."""
+
+  def __init__(self, text: str = "", parent=None):
+    self._full_text = ""
+    super().__init__(parent)
+    self.setSizePolicy(
+      QtWidgets.QSizePolicy.Policy.Ignored,
+      QtWidgets.QSizePolicy.Policy.Preferred,
+    )
+    self.setText(text)
+
+  def setText(self, text: str) -> None:
+    self._full_text = text
+    self.setToolTip(text)
+    super().setText(text)
+
+  def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+    option = QtWidgets.QStyleOptionButton()
+    self.initStyleOption(option)
+    option.text = self.fontMetrics().elidedText(
+      self._full_text,
+      QtCore.Qt.TextElideMode.ElideRight,
+      max(0, self.contentsRect().width() - 24),
+    )
+    painter = QtWidgets.QStylePainter(self)
+    painter.drawControl(QtWidgets.QStyle.ControlElement.CE_PushButton, option)
+
+
 class Sidebar(QtWidgets.QFrame):
   animation_started = QtCore.Signal(bool)
   animation_finished = QtCore.Signal(bool)
@@ -117,7 +146,7 @@ class Sidebar(QtWidgets.QFrame):
 
     #Categoria "Dados desse Dashboard"
     data_title, self.lblData = self.create_title("data")
-    self.btnViewData = QtWidgets.QPushButton("Nenhuma planilha")
+    self.btnViewData = ElidedButton("Nenhuma planilha")
     self.btnViewData.setObjectName("btnDashItem")
     self.btnViewData.setCursor(QtCore.Qt.PointingHandCursor)
     self.btnViewData.setEnabled(False)
@@ -274,7 +303,7 @@ class Sidebar(QtWidgets.QFrame):
     for dash in dashboards:
       dash_id = dash["id"]
       texto = f"• {dash['nome']}" if dash_id == ativo_id else dash["nome"]
-      btn_item = QtWidgets.QPushButton(texto)
+      btn_item = ElidedButton(texto)
       btn_item.setCursor(QtCore.Qt.PointingHandCursor)
       btn_item.setObjectName("btnDashItem")
       btn_item.setToolTip(dash["nome"])

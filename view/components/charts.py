@@ -10,6 +10,39 @@ from view.components.interactives import DropdownMenu
 
 from config.paths import FONTS_DIR
 
+
+def _escala_fonte(widget: QWidget) -> float:
+    """Escala a tipografia pela janela, mantendo limites legíveis."""
+    janela = widget.window()
+    largura = janela.width() or 1300
+    altura = janela.height() or 750
+    return max(0.95, min(1.3, min(largura / 1300, altura / 750)))
+
+
+def _tamanho_fonte(widget: QWidget, base: int) -> int:
+    return max(7, round(base * _escala_fonte(widget)))
+
+
+def _fonte_que_cabe(texto: str, fonte: QFont, largura: float, altura: float) -> QFont:
+    """Reduz a fonte até o texto caber na caixa disponível."""
+    fonte_ajustada = QFont(fonte)
+    while fonte_ajustada.pointSize() > 7:
+        metricas = QFontMetrics(fonte_ajustada)
+        if metricas.horizontalAdvance(texto) <= largura - 4 and metricas.height() <= altura:
+            break
+        fonte_ajustada.setPointSize(fonte_ajustada.pointSize() - 1)
+    return fonte_ajustada
+
+
+def _moeda_abreviada(valor: float) -> str:
+    if abs(valor) >= 1_000_000:
+        numero = f"{valor / 1_000_000:,.2f} mi"
+    elif abs(valor) >= 1_000:
+        numero = f"{valor / 1_000:,.1f} mil"
+    else:
+        numero = f"{valor:,.2f}"
+    return f"R$ {numero}".replace(",", "X").replace(".", ",").replace("X", ".")
+
 class BaseGrafico(QWidget):
     def __init__(self, parent=None, dados=None, titulo=""):
         super().__init__(parent)
@@ -70,7 +103,7 @@ class BaseGrafico(QWidget):
             painter.drawRoundedRect(caixa_label, arred, arred)
             painter.fillRect(metade_label, tema.FUNDO_CARD)
             
-            fonte_titulo = QFont(self.fonte, 10, QFont.Weight.Normal)
+            fonte_titulo = QFont(self.fonte, _tamanho_fonte(self, 11), QFont.Weight.Normal)
             painter.setFont(fonte_titulo)
             painter.setPen(tema.TEXTO_PRINCIPAL)
             painter.drawText(caixa_label, Qt.AlignmentFlag.AlignCenter, self.titulo)
@@ -145,7 +178,7 @@ class LinhaDoTempo(BaseGrafico):
 
         # Caneta pontilhada/traçada para as linhas de fundo
         pen_grid = QPen(QColor(tema.TEXTO_SECUNDARIO), 1, Qt.PenStyle.DotLine)
-        font_y_labels = QFont(fonte_principal, 8)
+        font_y_labels = QFont(fonte_principal, _tamanho_fonte(self, 9))
 
         for i in range(num_linhas + 1):
             valor_nivel = min_val + (i * passo_valor)
@@ -160,11 +193,13 @@ class LinhaDoTempo(BaseGrafico):
             # 2. Escreve o valor numérico na margem esquerda (Eixo Y)
             painter.setFont(font_y_labels)
             painter.setPen(tema.TEXTO_SECUNDARIO)
-            box_rotulo_y = QRectF(-10, y_linha - 10, margin_left - 10, 20)
+            rotulo_y = f"R$ {valor_nivel:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            box_rotulo_y = QRectF(4, y_linha - 10, margin_left - 14, 20)
+            painter.setFont(_fonte_que_cabe(rotulo_y, font_y_labels, box_rotulo_y.width(), box_rotulo_y.height()))
             painter.drawText(
                 box_rotulo_y, 
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, 
-                f"R$ {valor_nivel:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                rotulo_y
             )
         
         #calculo das cordenadas dos pontos
@@ -182,7 +217,7 @@ class LinhaDoTempo(BaseGrafico):
             points.append((x, y, mes, val))
 
         if not points:
-            painter.setFont(QFont(fonte_principal, 10))
+            painter.setFont(QFont(fonte_principal, _tamanho_fonte(self, 10)))
             painter.setPen(tema.TEXTO_SECUNDARIO)
             painter.drawText(
                 QRectF(margin_left, margin_top, plot_width, plot_height),
@@ -231,8 +266,8 @@ class LinhaDoTempo(BaseGrafico):
         painter.drawLine(margin_left, y_baseline, rect.width() - margin_right, y_baseline)
 
         #rotulos
-        font_labels = QFont(fonte_principal, 8)
-        font_values = QFont(fonte_principal, 8)
+        font_labels = QFont(fonte_principal, _tamanho_fonte(self, 9))
+        font_values = QFont(fonte_principal, _tamanho_fonte(self, 9))
 
         for i, (x, y, mes, val) in enumerate(points):
             # 1. Nome do Mês (Eixo X)
@@ -248,10 +283,27 @@ class LinhaDoTempo(BaseGrafico):
             y_text = y + 5 if proximo_mais_alto else y - 25
 
             # 3. Desenho do Valor Numérico
-            painter.setFont(font_values)
             painter.setPen(tema.TEXTO_PRINCIPAL)
             val_str = f"R$ {val:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-            painter.drawText(QRectF(x - 30, y_text, 60, 18), Qt.AlignmentFlag.AlignCenter, val_str)
+            largura_rotulo = min(140, max(70, step_x * 0.9))
+            x_rotulo = max(4, min(x - largura_rotulo / 2, rect.width() - largura_rotulo - 4))
+            valor_quebrado = val_str.replace(" ", "\n", 1)
+            largura_valor = QFontMetrics(font_values).horizontalAdvance(val_str)
+            largura_segunda_linha = QFontMetrics(font_values).horizontalAdvance(valor_quebrado.splitlines()[-1])
+            usar_quebra = (
+                largura_valor > largura_rotulo
+                and largura_segunda_linha <= largura_rotulo - 4
+                and QFontMetrics(font_values).height() * 2 <= 30
+            )
+            if usar_quebra:
+                y_text = y + 5 if proximo_mais_alto else y - 35
+                caixa_valor = QRectF(x_rotulo, y_text, largura_rotulo, 32)
+                painter.setFont(font_values)
+                painter.drawText(caixa_valor, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, valor_quebrado)
+            else:
+                caixa_valor = QRectF(x_rotulo, y_text, largura_rotulo, 20)
+                painter.setFont(_fonte_que_cabe(val_str, font_values, caixa_valor.width(), caixa_valor.height()))
+                painter.drawText(caixa_valor, Qt.AlignmentFlag.AlignCenter, val_str)
 
         pen_axis = QPen(tema.TEXTO_PRINCIPAL)  # Cor sutil visível no tema escuro
         painter.setPen(pen_axis)
@@ -298,7 +350,7 @@ class BarrasH(BaseGrafico):
         passo_valor = (max_val - min_val) / num_linhas
 
         pen_grid = QPen(QColor(tema.TEXTO_SECUNDARIO), 1, Qt.PenStyle.DotLine)
-        font_x_labels = QFont(fonte_principal, 8)
+        font_x_labels = QFont(fonte_principal, _tamanho_fonte(self, 9))
         painter.setFont(font_x_labels)
 
         for i in range(num_linhas + 1):
@@ -310,7 +362,7 @@ class BarrasH(BaseGrafico):
 
             painter.setPen(tema.TEXTO_SECUNDARIO)
             if valor_nivel >= 1000:
-                val_str = f"R$ {val:,.0f} Mil".replace(",", "X").replace(".", ",").replace("X", ".")
+                val_str = _moeda_abreviada(valor_nivel)
             else:
                 val_str = f"R$ {valor_nivel:,.0f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
@@ -318,6 +370,7 @@ class BarrasH(BaseGrafico):
                 val_str = "0"
 
             box_rotulo_x = QRectF(x_linha - 30, y_baseline + 5, 60, 20)
+            painter.setFont(_fonte_que_cabe(val_str, font_x_labels, box_rotulo_x.width(), box_rotulo_x.height()))
             painter.drawText(box_rotulo_x, Qt.AlignmentFlag.AlignCenter, val_str)
 
         # Linha Base Eixo Y (Vertical)
@@ -330,8 +383,8 @@ class BarrasH(BaseGrafico):
         espaco_entre_barras = 20
         altura_barra = (plot_height - (espaco_entre_barras * (n_barras - 1))) / n_barras
 
-        font_y_labels = QFont(fonte_principal, 9)
-        font_valores_barra = QFont(fonte_principal, 9, QFont.Weight.Medium)
+        font_y_labels = QFont(fonte_principal, _tamanho_fonte(self, 10))
+        font_valores_barra = QFont(fonte_principal, _tamanho_fonte(self, 10), QFont.Weight.Medium)
 
         for i, (categoria, val) in enumerate(self.dados):
             y = margin_top + (i * (altura_barra + espaco_entre_barras))
@@ -382,15 +435,19 @@ class BarrasH(BaseGrafico):
             #endregion
 
             #region Valor Numérico Dentro da Barra
-            painter.setFont(font_valores_barra)
             painter.setPen(QColor(255,255,255))
             
-            if val >= 1000:
-                val_barra_str = f"R$ {val / 1000:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-            else:
-                val_barra_str = f"R$ {val:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            val_barra_str = _moeda_abreviada(val)
                 
-            box_valor_barra = QRectF(margin_left, y, largura - 10, altura_barra)
+            box_valor_barra = QRectF(margin_left, y, max(0, largura - 10), altura_barra)
+            if QFontMetrics(font_valores_barra).horizontalAdvance(val_barra_str) > box_valor_barra.width():
+                inicio_externo = margin_left + largura + 6
+                largura_externa = max(0, rect.width() - margin_right - inicio_externo)
+                if largura_externa >= 30:
+                    box_valor_barra = QRectF(inicio_externo, y, largura_externa, altura_barra)
+                    painter.setPen(tema.TEXTO_PRINCIPAL)
+            fonte_valor = _fonte_que_cabe(val_barra_str, font_valores_barra, box_valor_barra.width(), box_valor_barra.height())
+            painter.setFont(fonte_valor)
             painter.drawText(box_valor_barra, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, val_barra_str)
             #endregion
 
@@ -435,7 +492,7 @@ class BarrasV(BaseGrafico):
         passo_valor = (max_val - min_val) / num_linhas
 
         pen_grid = QPen(QColor(tema.TEXTO_SECUNDARIO), 1, Qt.PenStyle.DotLine)
-        font_y_labels = QFont(fonte_principal, 8)
+        font_y_labels = QFont(fonte_principal, _tamanho_fonte(self, 9))
         painter.setFont(font_y_labels)
 
         for i in range(num_linhas + 1):
@@ -449,7 +506,8 @@ class BarrasV(BaseGrafico):
             # Rótulo de Valor
             painter.setPen(tema.TEXTO_SECUNDARIO)
             val_y_str = f"R$ {valor_nivel:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-            box_rotulo_y = QRectF(0, y_linha - 10, margin_left - 12, 20)
+            box_rotulo_y = QRectF(4, y_linha - 10, margin_left - 16, 20)
+            painter.setFont(_fonte_que_cabe(val_y_str, font_y_labels, box_rotulo_y.width(), box_rotulo_y.height()))
             painter.drawText(box_rotulo_y, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, val_y_str)
 
         # --- LINHA BASE DO EIXO X ---
@@ -469,8 +527,8 @@ class BarrasV(BaseGrafico):
         largura_total_real = (largura_barra * n_barras) + (espaco_entre_barras * (n_barras - 1))
         offset_x = margin_left + (plot_width - largura_total_real) / 2
 
-        font_x_labels = QFont(fonte_principal, 8)
-        font_valores_barra = QFont(fonte_principal, 8, QFont.Weight.Bold)
+        font_x_labels = QFont(fonte_principal, _tamanho_fonte(self, 9))
+        font_valores_barra = QFont(fonte_principal, _tamanho_fonte(self, 9), QFont.Weight.Bold)
 
         for i, (categoria, val) in enumerate(self.dados):
             x = offset_x + i * (largura_barra + espaco_entre_barras)
@@ -523,13 +581,12 @@ class BarrasV(BaseGrafico):
             painter.setPen(tema.TEXTO_PRINCIPAL)
             
             # Abrevia valores altos para caber esteticamente sobre a barra vertical
-            if val >= 1000:
-                val_barra_str = f"R$ {val / 1000:,.2f} Mil".replace(",", ".")
-            else:
-                val_barra_str = f"R$ {val:,.2f}"
+            val_barra_str = _moeda_abreviada(val)
                 
             # Caixa de texto logo acima da barra (y_topo - 25)
-            box_valor_barra = QRectF(x - 15, y_topo - 25, largura_barra + 30, 20)
+            box_valor_barra = QRectF(x - 15, y_topo - 25, largura_barra + 30, 22)
+            fonte_valor = _fonte_que_cabe(val_barra_str, font_valores_barra, box_valor_barra.width(), box_valor_barra.height())
+            painter.setFont(fonte_valor)
             painter.drawText(box_valor_barra, Qt.AlignmentFlag.AlignCenter, val_barra_str)
 
         painter.end()
@@ -565,7 +622,9 @@ class CardKPI(BaseGrafico):
         )
         
         # 2. Configurações iniciais da fonte e flags de alinhamento
-        tamanho_fonte = 24  # Tamanho máximo desejado
+        escala = _escala_fonte(self)
+        tamanho_fonte = round(22 * escala)
+        tamanho_fonte_minimo = max(9, round(10 * escala))
         fonte_valor = QFont(self.fonte, tamanho_fonte, QFont.Weight.Medium)
         
         # A mágica da quebra de linha acontece combinando essas duas flags
@@ -573,7 +632,7 @@ class CardKPI(BaseGrafico):
         
         # 3. Lógica de Redução Automática (Shrink to fit)
         # Tenta diminuir o tamanho da fonte até um limite legível (ex: 10) se não couber na caixa
-        while tamanho_fonte > 10:
+        while tamanho_fonte > tamanho_fonte_minimo:
             fonte_valor.setPointSize(tamanho_fonte)
             metrics = QFontMetrics(fonte_valor)
             
@@ -652,8 +711,8 @@ class Pizza(BaseGrafico):
         # Configurações de Legenda
         legend_x = pie_rect.right() + 40
         legend_y_start = margin_top + 15
-        font_legend = QFont(fonte_principal, 9)
-        font_legend_bold = QFont(fonte_principal, 9, QFont.Weight.Bold)
+        font_legend = QFont(fonte_principal, _tamanho_fonte(self, 10))
+        font_legend_bold = QFont(fonte_principal, _tamanho_fonte(self, 10), QFont.Weight.Bold)
 
         for i, (categoria, val) in enumerate(self.dados):
             # 1. Cor Dinâmica: Desloca a matiz (Hue) em 18 graus e escurece a luminosidade gradativamente
@@ -788,7 +847,7 @@ class CardTitulo(QWidget):
         painter.fillPath(path, QBrush(cor_fundo))
 
         # Texto centrado
-        font = QFont(self.fonte, 11, QFont.Weight.Medium)
+        font = QFont(self.fonte, _tamanho_fonte(self, 12), QFont.Weight.Medium)
         painter.setFont(font)
         painter.setPen(QColor(self.tema.TEXTO_PRINCIPAL))
         painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.titulo_dashboard)

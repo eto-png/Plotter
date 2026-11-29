@@ -109,7 +109,11 @@ class Dashboard(QtWidgets.QWidget):
         nome_perfil = builder.template.get("nome", perfil)
         titulo = f"Dashboard de {nome_exibicao or nome_perfil}"
         card_titulo = CardTitulo(self.container, titulo)
-        card_titulo.setFixedHeight(70)
+        card_titulo.setMinimumHeight(86)
+        card_titulo.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Expanding,
+        )
         filtros = self.layout_data["filtros"]
         largura_titulo = 6 if len(filtros) <= 3 else 4
         self.grid_layout.addWidget(
