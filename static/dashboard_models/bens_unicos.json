@@ -19,6 +19,19 @@
       "requer_tabela": "categoria"
     },
     {
+      "chave": "produto",
+      "titulo": "Bem / Produto",
+      "requer_tabela": "produto",
+      "visivel": false
+    },
+    {
+      "chave": "atributos_item",
+      "titulo": "Atributos do Item",
+      "requer_tabela": "atributo_item_venda",
+      "dinamico": "atributos_item",
+      "visivel": false
+    },
+    {
       "chave": "vendedor",
       "titulo": "Vendedor",
       "requer_tabela": "vendedor"

@@ -32,6 +32,8 @@ class DashboardBuilder:
         "localidade": "SELECT COUNT(*) FROM localidade",
         "categoria": "SELECT COUNT(*) FROM categoria",
         "forma_pagamento": "SELECT COUNT(*) FROM forma_pagamento",
+        "produto": "SELECT COUNT(*) FROM produto",
+        "atributo_item_venda": "SELECT COUNT(*) FROM atributo_item_venda",
         "produto.vl_custo": "SELECT COUNT(*) FROM produto WHERE vl_custo IS NOT NULL AND vl_custo > 0",
         "venda.vl_desconto": "SELECT COUNT(*) FROM venda WHERE vl_desconto IS NOT NULL AND vl_desconto > 0",
     }
@@ -109,9 +111,42 @@ class DashboardBuilder:
         disponibilidade = self._inspecionar_banco()
 
         filtros_instanciados: list[CardFiltro] = []
+        filtros_ocultos: list[CardFiltro] = []
         for filtro_def in self.template.get("filtros", []):
             requer = filtro_def.get("requer_tabela")
             if requer is not None and not disponibilidade.get(requer, False):
+                continue
+
+            visivel = filtro_def.get("visivel", True)
+            if filtro_def.get("dinamico") == "atributos_item":
+                self.banco.conectar()
+                try:
+                    atributos = self.banco.executar_select(
+                        """
+                        SELECT nm_atributo
+                        FROM atributo_item_venda
+                        GROUP BY nm_atributo
+                        HAVING COUNT(DISTINCT vl_atributo) BETWEEN 2 AND 150
+                        ORDER BY nm_atributo
+                        """
+                    ) or []
+                finally:
+                    self.banco.desconectar()
+                for (nome_atributo,) in atributos:
+                    chave = f"atributo:{nome_atributo}"
+                    titulo = str(nome_atributo).replace("_", " ").strip().title()
+                    card_filtro = CardFiltro(
+                        parent=parent_view,
+                        titulo=titulo,
+                        chave_filtro=chave,
+                    )
+                    controller.registrar_filtro(card_filtro)
+                    if visivel:
+                        filtros_instanciados.append(card_filtro)
+                    else:
+                        # A IA ainda usa estes controles para consultar opções e guardar seleções.
+                        card_filtro.hide()
+                        filtros_ocultos.append(card_filtro)
                 continue
 
             card_filtro = CardFiltro(
@@ -120,7 +155,12 @@ class DashboardBuilder:
                 chave_filtro=filtro_def["chave"],
             )
             controller.registrar_filtro(card_filtro)
-            filtros_instanciados.append(card_filtro)
+            if visivel:
+                filtros_instanciados.append(card_filtro)
+            else:
+                # Mantém filtros acessíveis à IA sem exibi-los no dashboard.
+                card_filtro.hide()
+                filtros_ocultos.append(card_filtro)
 
         widgets_ativos = self._resolver_widgets(disponibilidade)
         itens_grid: list[dict] = []
@@ -162,5 +202,6 @@ class DashboardBuilder:
         return {
             "perfil": self.perfil_id,
             "filtros": filtros_instanciados,
+            "filtros_ocultos": filtros_ocultos,
             "itens_grid": itens_grid,
         }

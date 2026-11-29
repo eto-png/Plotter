@@ -90,6 +90,24 @@ class DashboardController:
         self._filtro_valor_venda: dict[str, str | float] | None = None
 
     def _criar_qb_filtro_padrao(self, chave: str) -> QueryBuilder:
+        if chave.startswith("atributo:"):
+            nome_atributo = chave.partition(":")[2]
+            if not nome_atributo:
+                raise ValueError("Chave de filtro de atributo inválida.")
+            return QueryBuilder(
+                query_base=(
+                    "SELECT DISTINCT av.vl_atributo "
+                    "FROM venda v "
+                    "JOIN lista_produtos lp ON v.cd_venda = lp.cd_venda "
+                    "JOIN produto p ON lp.cd_produto = p.cd_produto "
+                    "JOIN atributo_item_venda av "
+                    "ON av.cd_venda = v.cd_venda AND av.cd_produto = p.cd_produto "
+                    "WHERE av.nm_atributo = ?"
+                ),
+                order_by="av.vl_atributo ASC",
+                base_params=[nome_atributo],
+            )
+
         cfg = self._QUERIES_FILTRO_PADRAO.get(chave)
         if not cfg:
             raise ValueError(f"Chave de filtro não suportada: '{chave}'")
@@ -141,7 +159,12 @@ class DashboardController:
             raise ValueError("Filtro de valor de venda inválido.")
         self._filtro_valor_venda = {"operator": operador, "value": float(valor)}
 
-    def _extrair_opcoes_filtro(self, chave: str, linhas: list) -> list[str]:
+    def _extrair_opcoes_filtro(self, chave: str, linhas: list | None) -> list[str]:
+        if linhas is None:
+            raise RuntimeError(
+                f"Não foi possível consultar as opções do filtro '{chave}'."
+            )
+
         opcoes = []
         for row in linhas:
             valor = row[0] if isinstance(row, (tuple, list)) else row

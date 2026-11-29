@@ -5,7 +5,7 @@ from config.paths import SCHEMA_DIR
 from controller.dashboard_controller import DashboardController
 from model.database.banco import BancoOperacoes
 from model.services.dashboard_builder import DashboardBuilder
-from view.components.charts import CardTitulo, CardKPI, LinhaDoTempo
+from view.components.charts import CardFiltro, CardTitulo, CardKPI, LinhaDoTempo
 
 
 class Dashboard(QtWidgets.QWidget):
@@ -19,6 +19,7 @@ class Dashboard(QtWidgets.QWidget):
         self.banco: BancoOperacoes | None = None
         self.controller: DashboardController | None = None
         self.layout_data: dict | None = None
+        self._filtros_ocultos: list[CardFiltro] = []
         self.nome_dashboard_atual: str | None = None
 
         layout_raiz = QtWidgets.QVBoxLayout(self)
@@ -65,6 +66,10 @@ class Dashboard(QtWidgets.QWidget):
         return DashboardBuilder.FALLBACK_PERFIL
 
     def _limpar_grid(self) -> None:
+        for card_filtro in self._filtros_ocultos:
+            card_filtro.deleteLater()
+        self._filtros_ocultos.clear()
+
         while self.grid_layout.count():
             item = self.grid_layout.takeAt(0)
             widget = item.widget()
@@ -103,6 +108,7 @@ class Dashboard(QtWidgets.QWidget):
 
         builder = DashboardBuilder(perfil, self.banco)
         self.layout_data = builder.construir(self.controller, parent_view=self.container)
+        self._filtros_ocultos = self.layout_data["filtros_ocultos"]
 
         # Cabeçalho: título na área principal e filtros na coluna lateral.
         nome_exibicao = self._ler_nome_exibicao_schema(nome_dashboard)

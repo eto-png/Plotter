@@ -89,7 +89,9 @@ class GenericDatabaseRepository:
         col_localidade = None
         col_vendedor = None
         col_forma_pagamento = None
-        col_categoria = None
+        col_categorias = []
+        col_atributos = []
+        categorias_ligadas: set[tuple[int, int]] = set()
 
         for coluna, tabela in mapa.items():
             match tabela:
@@ -106,8 +108,11 @@ class GenericDatabaseRepository:
                     if col_forma_pagamento is None and coluna in df.columns:
                         col_forma_pagamento = coluna
                 case "categoria":
-                    if col_categoria is None and coluna in df.columns:
-                        col_categoria = coluna
+                    if coluna in df.columns:
+                        col_categorias.append(coluna)
+                case "atributo":
+                    if coluna in df.columns:
+                        col_atributos.append(coluna)
 
         #venda
         col_dt_venda = None
@@ -179,13 +184,6 @@ class GenericDatabaseRepository:
                 if not produto_info:
                     continue
                 cd_produto = produto_info["cd_produto"]
-
-                nm_categoria = _para_sql(row.get(col_categoria, None)) if col_categoria else None
-                cd_categoria = None
-                if nm_categoria is not None:
-                    cat_info = self.banco.pegar_categoria(str(nm_categoria).strip())
-                    if cat_info:
-                        cd_categoria = cat_info["cd_categoria"]
 
                 val_loc = _para_sql(row.get(col_localidade, None)) if col_localidade else None
                 cd_localidade = None
@@ -259,7 +257,7 @@ class GenericDatabaseRepository:
                 if cd_venda is None:
                     continue
 
-                self.banco.inserir_lista_produtos(
+                item_inserido = self.banco.inserir_lista_produtos(
                     cd_venda,
                     cd_produto,
                     qt_produto,
@@ -267,8 +265,37 @@ class GenericDatabaseRepository:
                     pc_desconto_unitario,
                 )
 
-                if cd_categoria is not None:
-                    self.banco.inserir_lista_categoria(cd_categoria, cd_produto)
+                if item_inserido is not None:
+                    for col_atributo in col_atributos:
+                        valor_atributo = _para_sql(row.get(col_atributo, None))
+                        if valor_atributo is None:
+                            continue
+                        valor_texto = str(valor_atributo).strip()
+                        if valor_texto:
+                            self.banco.inserir_atributo_item_venda(
+                                cd_venda,
+                                cd_produto,
+                                str(col_atributo),
+                                valor_texto,
+                            )
+
+                categorias_produto = set()
+                for col_categoria in col_categorias:
+                    nm_categoria = _para_sql(row.get(col_categoria, None))
+                    if nm_categoria is None:
+                        continue
+                    cat_info = self.banco.pegar_categoria(str(nm_categoria).strip())
+                    if cat_info:
+                        categorias_produto.add(cat_info["cd_categoria"])
+                for cd_categoria in categorias_produto:
+                    categoria_produto = (cd_categoria, cd_produto)
+                    if categoria_produto not in categorias_ligadas:
+                        insercao = self.banco.inserir_lista_categoria(
+                            cd_categoria,
+                            cd_produto,
+                        )
+                        if insercao is not None:
+                            categorias_ligadas.add(categoria_produto)
         finally:
             self.banco.desconectar()
         if salvar_schema:

@@ -1,6 +1,15 @@
 import re
+import unicodedata
 import pandas as pd
 from pathlib import Path
+
+
+_PADRAO_COLUNA_IDENTIFICADORA = re.compile(
+    r"(?:^|_)(?:id|codigo|cod|sku|ean|isbn|serial|serie|"
+    r"numero_de_serie|placa|chassi|vin|cpf|cnpj|rg|telefone|celular|"
+    r"phone|mobile|email|e_mail)(?:_|$)",
+    re.IGNORECASE,
+)
 
 
 class GenericDataSanitizer:
@@ -44,6 +53,13 @@ class GenericDataSanitizer:
 
         # 2. Sanitização de conteúdo coluna por coluna
         for col in clean_df.columns:
+            if _PADRAO_COLUNA_IDENTIFICADORA.search(str(col)):
+                clean_df[col] = clean_df[col].map(
+                    lambda value: value.strip()
+                    if isinstance(value, str)
+                    else value
+                )
+                continue
             clean_df[col] = GenericDataSanitizer._sanitize_series(clean_df[col])
 
         return clean_df
@@ -73,19 +89,14 @@ class GenericDataSanitizer:
         """
         col = str(col_name).strip().lower()
 
-        replacements = {
-            'á': 'a', 'à': 'a', 'ã': 'a', 'â': 'a',
-            'é': 'e', 'ê': 'e',
-            'í': 'i',
-            'ó': 'o', 'ô': 'o', 'õ': 'o',
-            'ú': 'u',
-            'ç': 'c'
-        }
-        for char, repl in replacements.items():
-            col = col.replace(char, repl)
-
         # Remove qualificadores/unidades entre parênteses
         col = re.sub(r'\s*\([^)]*\)', '', col)
+
+        col = "".join(
+            character
+            for character in unicodedata.normalize("NFKD", col)
+            if not unicodedata.combining(character)
+        )
 
         # Substitui caracteres não alfanuméricos por underline
         col = re.sub(r'[^a-z0-9]', '_', col)
@@ -153,10 +164,5 @@ class GenericDataSanitizer:
         is_iso_date = sample.str.match(r'^\d{4}-\d{2}-\d{2}').mean() > 0.5
         if is_iso_date:
             return pd.to_datetime(s, errors='coerce')
-
-        # D. Detecção de Booleanos (Sim/Não, S/N, True/False)
-        upper_sample = sample.str.upper().str.strip()
-        if set(upper_sample.unique()).issubset({'SIM', 'NAO', 'NÃO', 'S', 'N', 'TRUE', 'FALSE'}):
-            return upper_sample.isin(['SIM', 'S', 'TRUE'])
 
         return s

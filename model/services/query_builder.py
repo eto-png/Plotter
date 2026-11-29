@@ -23,13 +23,15 @@ class QueryBuilder:
         group_by: str = "",
         order_by: str = "",
         limit: int | None = None,
+        base_params: list | tuple = (),
     ):
         self.query_base = query_base.strip()
         self.group_by = (group_by or "").strip()
         self.order_by = (order_by or "").strip()
         self.limit = limit
+        self._base_params = tuple(base_params)
         self._condicoes: list[str] = []
-        self._parametros: list = []
+        self._parametros: list = list(self._base_params)
 
     @classmethod
     def converter_meses_para_iso(cls, meses_exibicao: list[str]) -> list[str]:
@@ -46,7 +48,7 @@ class QueryBuilder:
     def limpar_filtros(self) -> "QueryBuilder":
         """Reseta todas as condições WHERE e parâmetros acumulados."""
         self._condicoes.clear()
-        self._parametros.clear()
+        self._parametros = list(self._base_params)
         return self
 
     def adicionar_filtro_in(
@@ -105,6 +107,70 @@ class QueryBuilder:
               AND fp_filtro.nm_forma_pagamento IN ({placeholders})
         )""")
         self._parametros.extend(formas)
+        return self
+
+    def adicionar_filtro_vendedor(
+        self,
+        vendedores: list[str],
+        ignorar_vazio: bool = False,
+    ) -> "QueryBuilder":
+        if not vendedores:
+            if not ignorar_vazio:
+                self._condicoes.append("1 = 0")
+            return self
+
+        placeholders = ", ".join(["?"] * len(vendedores))
+        self._condicoes.append(f"""EXISTS (
+            SELECT 1
+            FROM vendedor vend_filtro
+            WHERE vend_filtro.cd_vendedor = v.cd_vendedor
+              AND vend_filtro.nm_vendedor IN ({placeholders})
+        )""")
+        self._parametros.extend(vendedores)
+        return self
+
+    def adicionar_filtro_localidade(
+        self,
+        localidades: list[str],
+        ignorar_vazio: bool = False,
+    ) -> "QueryBuilder":
+        if not localidades:
+            if not ignorar_vazio:
+                self._condicoes.append("1 = 0")
+            return self
+
+        placeholders = ", ".join(["?"] * len(localidades))
+        self._condicoes.append(f"""EXISTS (
+            SELECT 1
+            FROM localidade loc_filtro
+            WHERE loc_filtro.cd_localidade = v.cd_localidade
+              AND loc_filtro.nm_localidade IN ({placeholders})
+        )""")
+        self._parametros.extend(localidades)
+        return self
+
+    def adicionar_filtro_atributo_item(
+        self,
+        nome_atributo: str,
+        valores: list[str],
+        ignorar_vazio: bool = False,
+    ) -> "QueryBuilder":
+        if not valores:
+            if not ignorar_vazio:
+                self._condicoes.append("1 = 0")
+            return self
+
+        placeholders = ", ".join(["?"] * len(valores))
+        self._condicoes.append(f"""EXISTS (
+            SELECT 1
+            FROM atributo_item_venda av_filtro
+            WHERE av_filtro.cd_venda = v.cd_venda
+              AND av_filtro.cd_produto = p.cd_produto
+              AND av_filtro.nm_atributo = ?
+              AND av_filtro.vl_atributo IN ({placeholders})
+        )""")
+        self._parametros.append(nome_atributo)
+        self._parametros.extend(valores)
         return self
 
     def adicionar_filtro_customizado(self, condicao_sql: str, params: list = None) -> "QueryBuilder":
@@ -169,18 +235,31 @@ class QueryBuilder:
 
         vendedores = self._obter_lista_filtro(estado_filtros, "vendedor")
         if ignorar != "vendedor" and vendedores is not None:
-            self.adicionar_filtro_in(
-                "vend.nm_vendedor",
+            self.adicionar_filtro_vendedor(
                 vendedores,
                 ignorar_vazio=modo_opcoes
             )
 
         localidades = self._obter_lista_filtro(estado_filtros, "localidade")
         if ignorar != "localidade" and localidades is not None:
-            self.adicionar_filtro_in(
-                "loc.nm_localidade",
+            self.adicionar_filtro_localidade(
                 localidades,
                 ignorar_vazio=modo_opcoes
+            )
+
+        for chave in estado_filtros:
+            if not chave.startswith("atributo:") or chave == ignorar:
+                continue
+            valores_atributo = self._obter_lista_filtro(estado_filtros, chave)
+            if valores_atributo is None:
+                continue
+            nome_atributo = chave.partition(":")[2]
+            if not nome_atributo:
+                raise ValueError("Chave de filtro de atributo inválida.")
+            self.adicionar_filtro_atributo_item(
+                nome_atributo,
+                valores_atributo,
+                ignorar_vazio=modo_opcoes,
             )
 
         filtro_valor = estado_filtros.get("valor_venda")

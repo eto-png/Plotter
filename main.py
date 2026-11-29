@@ -373,7 +373,12 @@ class Window(QtWidgets.QWidget):
                 if valores is None:
                     partes.append(f"{chave}: todos")
                 else:
-                    partes.append(f"{chave}: {', '.join(valores)}")
+                    nome_filtro = (
+                        chave.partition(":")[2].replace("_", " ").title()
+                        if chave.startswith("atributo:")
+                        else chave
+                    )
+                    partes.append(f"{nome_filtro}: {', '.join(valores)}")
             self.sidebar.set_ai_feedback(" | ".join(partes))
         else:
             self.sidebar.set_ai_feedback("Nenhum filtro correspondente encontrado.")

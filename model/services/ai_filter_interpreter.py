@@ -12,6 +12,7 @@ Formato de retorno:
     "produto": None,
     "vendedor": None,
     "localidade": None,
+    "atributo:ano_modelo": ["2021/2022"],
   }
 
 Se a chave não aparecer no retorno da IA, o filtro correspondente não é alterado.
@@ -195,6 +196,101 @@ def _casar_opcoes(candidatos: list[str] | None, opcoes_disponiveis: list[str]) -
     return resultado
 
 
+def _resolver_filtro_produto(
+    texto_usuario: str,
+    opcoes_produto: list[str],
+) -> list[str] | None:
+    palavras_ignoradas = {
+        "apenas", "somente", "so", "marca", "fabricante", "montadora",
+        "carro", "carros", "veiculo", "veiculos", "filtra", "filtrar",
+        "filtro", "mostra", "mostrar", "quero", "de", "da", "do", "das",
+        "dos", "com", "por", "para", "os", "as", "um", "uma",
+    }
+    palavras_pedido = {
+        palavra
+        for palavra in re.findall(r"[a-z]{2,}", _normalizar_mes(texto_usuario))
+        if palavra not in palavras_ignoradas
+    }
+    palavras_por_opcao = {
+        opcao: set(re.findall(r"[a-z]{2,}", _normalizar_mes(opcao)))
+        for opcao in opcoes_produto
+    }
+    palavras_existentes = (
+        set().union(*palavras_por_opcao.values()) if palavras_por_opcao else set()
+    )
+    palavras_relevantes = palavras_pedido.intersection(palavras_existentes)
+    if not palavras_relevantes:
+        return None
+
+    correspondencias = [
+        opcao
+        for opcao, palavras in palavras_por_opcao.items()
+        if palavras_relevantes.issubset(palavras)
+    ]
+    return correspondencias or None
+
+
+def _resolver_filtro_ano_modelo(
+    texto_usuario: str,
+    opcoes_por_filtro: dict[str, list[str]],
+) -> dict[str, list[str]] | None:
+    texto = _normalizar_mes(texto_usuario)
+    if not re.search(
+        r"\b(?:ano|modelo|fabricacao|fabricad[oa]s?)\b",
+        texto,
+    ):
+        return None
+
+    anos_solicitados = set(re.findall(r"\b(?:19|20)\d{2}\b", texto))
+    if not anos_solicitados:
+        return None
+
+    filtros_ano_modelo = {}
+    for chave, opcoes in opcoes_por_filtro.items():
+        if chave != "categoria" and not (
+            chave.startswith("atributo:")
+            and re.search(r"ano|modelo|year|fabricacao", chave)
+        ):
+            continue
+
+        correspondencias = []
+        for opcao in opcoes:
+            anos_opcao = set(re.findall(r"\b(?:19|20)\d{2}\b", opcao))
+            if anos_solicitados.issubset(anos_opcao):
+                correspondencias.append(opcao)
+        if correspondencias:
+            filtros_ano_modelo[chave] = correspondencias
+    return filtros_ano_modelo or None
+
+
+def _resolver_opcoes_mencionadas(
+    texto_usuario: str,
+    opcoes_disponiveis: list[str],
+) -> list[str] | None:
+    texto = _normalizar_mes(texto_usuario)
+    correspondencias = []
+    for opcao in opcoes_disponiveis:
+        valor = _normalizar_mes(opcao)
+        if len(valor) >= 2 and re.search(rf"(?<!\w){re.escape(valor)}(?!\w)", texto):
+            correspondencias.append(opcao)
+    return correspondencias or None
+
+
+def _resolver_filtros_atributo(
+    texto_usuario: str,
+    opcoes_por_filtro: dict[str, list[str]],
+) -> dict[str, list[str]]:
+    texto = _normalizar_mes(texto_usuario)
+    resultado = {}
+    for chave, opcoes in opcoes_por_filtro.items():
+        if not chave.startswith("atributo:"):
+            continue
+        correspondencias = _resolver_opcoes_mencionadas(texto, opcoes) or []
+        if correspondencias:
+            resultado[chave] = correspondencias
+    return resultado
+
+
 def _parse_valor_monetario(valor: str, escala: str | None) -> float | None:
     numero = valor.replace(" ", "")
     if "." in numero and "," in numero:
@@ -368,6 +464,47 @@ class AIFilterInterpreter:
                 resultado["mes"] = meses_deterministicos
             return resultado
 
+        resultado_deterministico: dict[
+            str,
+            list[str] | dict[str, str | float] | None,
+        ] = {}
+        filtro_produtos = _resolver_filtro_produto(
+            texto_usuario,
+            opcoes_por_filtro.get("produto", []),
+        )
+        if filtro_produtos:
+            resultado_deterministico["produto"] = filtro_produtos
+
+        filtro_categoria = _resolver_opcoes_mencionadas(
+            texto_usuario,
+            opcoes_por_filtro.get("categoria", []),
+        )
+        if filtro_categoria:
+            resultado_deterministico["categoria"] = filtro_categoria
+
+        filtro_vendedor = _resolver_opcoes_mencionadas(
+            texto_usuario,
+            opcoes_por_filtro.get("vendedor", []),
+        )
+        if filtro_vendedor:
+            resultado_deterministico["vendedor"] = filtro_vendedor
+
+        resultado_deterministico.update(
+            _resolver_filtros_atributo(texto_usuario, opcoes_por_filtro)
+        )
+
+        filtros_ano_modelo = _resolver_filtro_ano_modelo(
+            texto_usuario,
+            opcoes_por_filtro,
+        )
+        if filtros_ano_modelo:
+            resultado_deterministico.update(filtros_ano_modelo)
+
+        if resultado_deterministico:
+            if meses_deterministicos is not None:
+                resultado_deterministico["mes"] = meses_deterministicos
+            return resultado_deterministico
+
         llm = self._get_llm()
 
         # Monta a representação das opções disponíveis e contexto temporal para o prompt
@@ -402,6 +539,10 @@ REGRAS:
 6. Se o usuário pedir para limpar todos os filtros, retorne null para todas as chaves de filtro disponíveis, incluindo "valor_venda".
 7. Para meses, use o formato exato das opções (ex: "jan/2026"), nunca invente valores fora da lista.
 8. Para limite numérico do valor da venda, use "valor_venda" como um objeto com "operator" (<, <=, > ou >=) e "value" numérico.
+9. Se o usuário pedir uma marca, use "categoria" quando ela aparecer nessa lista; se a marca estiver nos nomes, selecione todos os produtos correspondentes.
+10. Para características do item, use a chave "atributo:<nome>" correspondente (por exemplo, "atributo:ano_modelo").
+11. Se o usuário pedir ano/modelo ou ano de fabricação, filtre a característica de ano/modelo correspondente.
+12. Para pedido com vendedor específico, selecione somente o nome exato citado. Se o usuário não pedir vários vendedores, não selecione mais de um.
 
 EXEMPLOS:
 Usuário: "mostra só o mês de outubro"

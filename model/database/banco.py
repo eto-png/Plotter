@@ -136,6 +136,18 @@ class Banco:
             )
         ''')
 
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS atributo_item_venda (
+                cd_venda INTEGER NOT NULL,
+                cd_produto INTEGER NOT NULL,
+                nm_atributo VARCHAR(100) NOT NULL,
+                vl_atributo TEXT NOT NULL,
+                PRIMARY KEY (cd_venda, cd_produto, nm_atributo),
+                FOREIGN KEY (cd_venda, cd_produto)
+                    REFERENCES lista_produtos(cd_venda, cd_produto)
+            )
+        ''')
+
         # Salva as alterações no arquivo .db
         self.connection.commit()
 
@@ -250,6 +262,21 @@ class BancoOperacoes(Banco):
         sql = '''INSERT INTO lista_categoria (cd_categoria, cd_produto) 
                  VALUES (?, ?)'''
         return self._executar_insert(sql, (cd_categoria, cd_produto))
+
+    def inserir_atributo_item_venda(
+        self,
+        cd_venda: int,
+        cd_produto: int,
+        nm_atributo: str,
+        vl_atributo: str,
+    ):
+        sql = '''INSERT INTO atributo_item_venda
+                 (cd_venda, cd_produto, nm_atributo, vl_atributo)
+                 VALUES (?, ?, ?, ?)'''
+        return self._executar_insert(
+            sql,
+            (cd_venda, cd_produto, nm_atributo, vl_atributo),
+        )
 
     # =========================================================
     # 4. SELECTS NECESSÁRIOS PARA VENDA

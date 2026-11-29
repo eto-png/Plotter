@@ -178,6 +178,19 @@ class DropdownMenu(QWidget):
         """
         if resetar_selecao:
             self.desmarcados.clear()
+        elif manter_selecao is None:
+            # None representa "todos". Sincronize também o estado interno,
+            # para que opções que reapareçam depois do cascateamento não
+            # fiquem desmarcadas por uma seleção antiga.
+            self.desmarcados.clear()
+        else:
+            # A seleção capturada pelo controller é a fonte de verdade para
+            # as opções atuais. Preserve apenas as desmarcações de opções que
+            # temporariamente não estão visíveis neste filtro.
+            opcoes_atuais = set(lista_opcoes)
+            selecionadas = set(manter_selecao)
+            self.desmarcados.difference_update(opcoes_atuais)
+            self.desmarcados.update(opcoes_atuais - selecionadas)
 
         for i in reversed(range(self.popup.layout_itens.count())):
             widget = self.popup.layout_itens.itemAt(i).widget()
@@ -319,7 +332,11 @@ class DropdownMenu(QWidget):
         painter.drawText(
             caixa_texto,
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            self.texto_exibido
+            painter.fontMetrics().elidedText(
+                self.texto_exibido,
+                Qt.TextElideMode.ElideRight,
+                max(0, int(caixa_texto.width())),
+            ),
         )
 
         # Seta (Chevron) à direita
@@ -374,6 +391,19 @@ class DropdownMenu(QWidget):
         """
         if resetar_selecao:
             self.desmarcados.clear()
+        elif manter_selecao is None:
+            # None representa "todos". Sincronize também o estado interno,
+            # para que opções que reapareçam depois do cascateamento não
+            # fiquem desmarcadas por uma seleção antiga.
+            self.desmarcados.clear()
+        else:
+            # A seleção capturada pelo controller é a fonte de verdade para
+            # as opções atuais. Preserve apenas as desmarcações de opções que
+            # temporariamente não estão visíveis neste filtro.
+            opcoes_atuais = set(lista_opcoes)
+            selecionadas = set(manter_selecao)
+            self.desmarcados.difference_update(opcoes_atuais)
+            self.desmarcados.update(opcoes_atuais - selecionadas)
 
         for i in reversed(range(self.popup.layout_itens.count())):
             widget = self.popup.layout_itens.itemAt(i).widget()
@@ -531,7 +561,11 @@ class DropdownMenu(QWidget):
         painter.drawText(
             caixa_texto,
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            self.texto_exibido
+            painter.fontMetrics().elidedText(
+                self.texto_exibido,
+                Qt.TextElideMode.ElideRight,
+                max(0, int(caixa_texto.width())),
+            ),
         )
 
         # Seta (Chevron) à direita

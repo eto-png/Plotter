@@ -682,7 +682,9 @@ class Pizza(BaseGrafico):
         margin_top = 65
         margin_bottom = 30
         margin_left = 30
-        margin_right = 200  # Espaço reservado para a legenda vertical à direita
+        # Reserva espaço para a legenda sem deixar o gráfico espremido em cards
+        # menores. A largura da legenda também se adapta ao card.
+        margin_right = min(200, max(135, int(rect.width() * 0.36)))
 
         plot_width = rect.width() - margin_left - margin_right
         plot_height = rect.height() - margin_top - margin_bottom
@@ -713,10 +715,15 @@ class Pizza(BaseGrafico):
         h, s, l, a = base_color.getHsl()
 
         # Configurações de Legenda
-        legend_x = pie_rect.right() + 40
+        legend_x = pie_rect.right() + 20
         legend_y_start = margin_top + 15
         font_legend = QFont(fonte_principal, _tamanho_fonte(self, 10))
         font_legend_bold = QFont(fonte_principal, _tamanho_fonte(self, 10), QFont.Weight.Bold)
+        largura_percentual = 54
+        margem_direita_legenda = 12
+        x_percentual = rect.right() - margem_direita_legenda - largura_percentual
+        x_nome = legend_x + 20
+        largura_nome = max(0, x_percentual - x_nome - 8)
 
         for i, (categoria, val) in enumerate(self.dados):
             # 1. Cor Dinâmica: Desloca a matiz (Hue) em 18 graus e escurece a luminosidade gradativamente
@@ -756,19 +763,30 @@ class Pizza(BaseGrafico):
                 painter.setBrush(QBrush(cor_fatia))
                 painter.drawRoundedRect(legend_x, ly, 12, 12, 3, 3)
 
-                # Nome da Categoria (Truncado se for muito extenso)
+                # Elide pelo espaço em pixels disponível para não invadir o percentual.
                 painter.setPen(tema.TEXTO_PRINCIPAL)
                 painter.setFont(font_legend)
                 nome_cat = str(categoria)
-                if len(nome_cat) > 16:
-                    nome_cat = nome_cat[:14] + "..."
-                painter.drawText(QRectF(legend_x + 20, ly, 100, 15), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, nome_cat)
+                nome_cat = painter.fontMetrics().elidedText(
+                    nome_cat,
+                    Qt.TextElideMode.ElideRight,
+                    largura_nome,
+                )
+                painter.drawText(
+                    QRectF(x_nome, ly, largura_nome, 15),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    nome_cat,
+                )
 
                 # Porcentagem em Negrito (ex: 45.2%)
                 painter.setFont(font_legend_bold)
                 percent = (val / total) * 100
                 val_str = f"{percent:.1f}%"
-                painter.drawText(QRectF(legend_x + 120, ly, 50, 15), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, val_str)
+                painter.drawText(
+                    QRectF(x_percentual, ly, largura_percentual, 15),
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                    val_str,
+                )
 
                 painter.setOpacity(1.0) # Restaura opacidade original
 
@@ -781,7 +799,7 @@ class Pizza(BaseGrafico):
 class CardFiltro(BaseGrafico):
     """
     Card estilizado dedicado a exibir um filtro dropdown genérico
-    (Mês, Categoria, Produto, Vendedor, Localidade).
+    (Mês, Categoria, Produto, Vendedor, Localidade ou atributo do item).
     """
     def __init__(self, parent=None, dados=None, titulo="Filtro: Mês", chave_filtro: str = "mes"):
         super().__init__(parent, dados, titulo)
@@ -817,6 +835,9 @@ class CardFiltro(BaseGrafico):
 
         altura_titulo = 30
         espaco_livre_altura = self.height() - altura_titulo
+
+        largura_botao = max(1, min(180, self.width() - 16))
+        self.btn_filtro.setFixedSize(largura_botao, 36)
 
         x_center = (self.width() - self.btn_filtro.width()) // 2
         y_center = altura_titulo + ((espaco_livre_altura - self.btn_filtro.height()) // 2)

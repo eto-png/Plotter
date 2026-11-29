@@ -16,12 +16,6 @@ from model.services.profile_classifier import BusinessProfileClassifier
 from model.services.sanitizer import GenericDataSanitizer
 
 
-_PADRAO_COL_NAO_CATEGORICA = re.compile(
-    r"(?i)(?:^|_)(obs|observacao|descricao|email|telefone|cpf|cnpj|cep|"
-    r"matricula|endereco|codigo|id)(?:_|$)"
-)
-
-
 class IngestionController:
     """
     Orquestrador ponta a ponta da ingestão de planilhas:
@@ -119,38 +113,47 @@ class IngestionController:
         df_sanitizado = GenericDataSanitizer.sanitize(df_bruto)
         self._notificar(on_progress, 0, 33, "Arquivo lido")
 
-        # Etapa 1: Normalização semântica, mapeamento e classificação
+        # Etapa 1: Mapeamento das colunas e normalização semântica
         df_final = df_sanitizado.copy()
         normalizacoes: dict = {}
         self.normalizer.mappings = {}
+        print("[Ingestion] Etapa 2/6: Mapeando entidades da planilha...")
+        mapeamento = self.mapper.mapear_entidades(df_sanitizado)
+        self._compartilhar_modelo_ia(self.mapper, self.normalizer)
+
         if normalizar:
             total_linhas = max(len(df_final), 1)
+            destinos_normalizaveis = {
+                "categoria",
+                "forma_pagamento",
+                "vendedor",
+                "localidade",
+            }
             colunas_texto = [
                 col
                 for col in df_final.columns
-                if (
+                if mapeamento.get(col) in destinos_normalizaveis
+                and (
                     pd.api.types.is_object_dtype(df_final[col])
                     or pd.api.types.is_string_dtype(df_final[col])
                 )
-                and not _PADRAO_COL_NAO_CATEGORICA.search(str(col))
                 and not (
                     df_final[col].nunique(dropna=True) > 150
                     and df_final[col].nunique(dropna=True) / total_linhas > 0.85
                 )
             ]
-            print(f"[Ingestion] Etapa 2/6: Normalizando {len(colunas_texto)} coluna(s) de texto...")
+            print(
+                f"[Ingestion] Etapa 3/6: Normalizando "
+                f"{len(colunas_texto)} dimensão(ões) categórica(s)..."
+            )
             for col in colunas_texto:
                 df_final = self.normalizer.normalize_column(df_final, col_name=col)
             normalizacoes = dict(self.normalizer.mappings)
         else:
-            print("[Ingestion] Etapa 2/6: Normalização semântica ignorada.")
-
-        self._compartilhar_modelo_ia(self.normalizer, self.mapper)
-        self._compartilhar_modelo_ia(self.normalizer, self.classifier)
-        print("[Ingestion] Etapa 3/6: Mapeando entidades da planilha...")
-        mapeamento = self.mapper.mapear_entidades(df_final)
+            print("[Ingestion] Etapa 3/6: Normalização semântica ignorada.")
 
         self._compartilhar_modelo_ia(self.mapper, self.classifier)
+        self._compartilhar_modelo_ia(self.normalizer, self.classifier)
         print("[Ingestion] Etapa 4/6: Classificando perfil de negócio...")
         perfil, origem_classificacao = self.classifier.classificar_planilha_com_origem(
             df_final, mapa=mapeamento
