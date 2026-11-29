@@ -1,4 +1,9 @@
+import math
+
 from model.services.utilities import converter_meses_para_iso
+
+EstadoFiltros = dict[str, list[str] | dict[str, str | float] | None]
+
 
 class QueryBuilder:
     """
@@ -82,6 +87,26 @@ class QueryBuilder:
         self._parametros.extend(categorias)
         return self
 
+    def adicionar_filtro_forma_pagamento(
+        self,
+        formas: list[str],
+        ignorar_vazio: bool = False,
+    ) -> "QueryBuilder":
+        if not formas:
+            if not ignorar_vazio:
+                self._condicoes.append("1 = 0")
+            return self
+
+        placeholders = ", ".join(["?"] * len(formas))
+        self._condicoes.append(f"""EXISTS (
+            SELECT 1
+            FROM forma_pagamento fp_filtro
+            WHERE fp_filtro.cd_forma_pagamento = v.cd_forma_pagamento
+              AND fp_filtro.nm_forma_pagamento IN ({placeholders})
+        )""")
+        self._parametros.extend(formas)
+        return self
+
     def adicionar_filtro_customizado(self, condicao_sql: str, params: list = None) -> "QueryBuilder":
         """Adiciona uma condição SQL arbitrária e seus respectivos parâmetros."""
         if condicao_sql and condicao_sql.strip():
@@ -90,9 +115,18 @@ class QueryBuilder:
                 self._parametros.extend(params)
         return self
 
+    @staticmethod
+    def _obter_lista_filtro(estado_filtros: EstadoFiltros, chave: str) -> list[str] | None:
+        valores = estado_filtros.get(chave)
+        if valores is None:
+            return None
+        if not isinstance(valores, list) or not all(isinstance(valor, str) for valor in valores):
+            raise ValueError(f"Filtro '{chave}' inválido.")
+        return valores
+
     def aplicar_filtros_dashboard(
         self,
-        estado_filtros: dict[str, list | None],
+        estado_filtros: EstadoFiltros,
         ignorar: str = "",
         modo_opcoes: bool = False
     ) -> "QueryBuilder":
@@ -102,40 +136,68 @@ class QueryBuilder:
         """
         self.limpar_filtros()
 
-        if ignorar != "mes" and estado_filtros.get("mes") is not None:
-            datas_iso = converter_meses_para_iso(estado_filtros["mes"])
+        meses = self._obter_lista_filtro(estado_filtros, "mes")
+        if ignorar != "mes" and meses is not None:
+            datas_iso = converter_meses_para_iso(meses)
             self.adicionar_filtro_in(
                 "strftime('%Y-%m', v.dt_venda)",
                 datas_iso,
                 ignorar_vazio=modo_opcoes
             )
 
-        if ignorar != "produto" and estado_filtros.get("produto") is not None:
+        produtos = self._obter_lista_filtro(estado_filtros, "produto")
+        if ignorar != "produto" and produtos is not None:
             self.adicionar_filtro_in(
                 "p.nm_produto",
-                estado_filtros["produto"],
+                produtos,
                 ignorar_vazio=modo_opcoes
             )
 
-        if ignorar != "categoria" and estado_filtros.get("categoria") is not None:
+        categorias = self._obter_lista_filtro(estado_filtros, "categoria")
+        if ignorar != "categoria" and categorias is not None:
             self.adicionar_filtro_categoria(
-                estado_filtros["categoria"],
+                categorias,
                 ignorar_vazio=modo_opcoes
             )
 
-        if ignorar != "vendedor" and estado_filtros.get("vendedor") is not None:
+        formas_pagamento = self._obter_lista_filtro(estado_filtros, "forma_pagamento")
+        if ignorar != "forma_pagamento" and formas_pagamento is not None:
+            self.adicionar_filtro_forma_pagamento(
+                formas_pagamento,
+                ignorar_vazio=modo_opcoes
+            )
+
+        vendedores = self._obter_lista_filtro(estado_filtros, "vendedor")
+        if ignorar != "vendedor" and vendedores is not None:
             self.adicionar_filtro_in(
                 "vend.nm_vendedor",
-                estado_filtros["vendedor"],
+                vendedores,
                 ignorar_vazio=modo_opcoes
             )
 
-        if ignorar != "localidade" and estado_filtros.get("localidade") is not None:
+        localidades = self._obter_lista_filtro(estado_filtros, "localidade")
+        if ignorar != "localidade" and localidades is not None:
             self.adicionar_filtro_in(
                 "loc.nm_localidade",
-                estado_filtros["localidade"],
+                localidades,
                 ignorar_vazio=modo_opcoes
             )
+
+        filtro_valor = estado_filtros.get("valor_venda")
+        if ignorar != "valor_venda" and filtro_valor is not None:
+            if not isinstance(filtro_valor, dict):
+                raise ValueError("Filtro de valor de venda inválido.")
+
+            operador = filtro_valor.get("operator")
+            valor = filtro_valor.get("value")
+            if (
+                operador not in {"<", "<=", ">", ">="}
+                or isinstance(valor, bool)
+                or not isinstance(valor, (int, float))
+                or not math.isfinite(valor)
+            ):
+                raise ValueError("Filtro de valor de venda inválido.")
+            self.adicionar_filtro_customizado(f"v.vl_total {operador} ?", [valor])
 
         return self
 

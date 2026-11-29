@@ -1,7 +1,8 @@
+import math
 from typing import Callable
 
 from model.database.banco import BancoOperacoes
-from model.services.query_builder import QueryBuilder
+from model.services.query_builder import EstadoFiltros, QueryBuilder
 from model.services.utilities import formatar_coluna_mes, formatar_iso_para_mes
 from view.components.charts import CardFiltro, CardKPI
 
@@ -45,6 +46,19 @@ class DashboardController:
             "group_by": "",
             "order_by": "p.nm_produto ASC",
         },
+        "forma_pagamento": {
+            "query_base": (
+                "SELECT DISTINCT fp.nm_forma_pagamento "
+                "FROM venda v "
+                "JOIN forma_pagamento fp ON v.cd_forma_pagamento = fp.cd_forma_pagamento "
+                "JOIN lista_produtos lp ON v.cd_venda = lp.cd_venda "
+                "JOIN produto p ON lp.cd_produto = p.cd_produto "
+                "LEFT JOIN vendedor vend ON v.cd_vendedor = vend.cd_vendedor "
+                "LEFT JOIN localidade loc ON v.cd_localidade = loc.cd_localidade"
+            ),
+            "group_by": "",
+            "order_by": "fp.nm_forma_pagamento ASC",
+        },
         "vendedor": {
             "query_base": (
                 "SELECT DISTINCT vend.nm_vendedor "
@@ -73,6 +87,7 @@ class DashboardController:
         self.banco = banco
         self._filtros: dict[str, tuple[CardFiltro, QueryBuilder]] = {}
         self._graficos: list[tuple[object, QueryBuilder, Callable | None]] = []
+        self._filtro_valor_venda: dict[str, str | float] | None = None
 
     def _criar_qb_filtro_padrao(self, chave: str) -> QueryBuilder:
         cfg = self._QUERIES_FILTRO_PADRAO.get(chave)
@@ -102,11 +117,29 @@ class DashboardController:
     ) -> None:
         self._graficos.append((widget, qb, formatador))
 
-    def _obter_estado_filtros(self) -> dict[str, list[str]]:
-        return {
+    def _obter_estado_filtros(self) -> EstadoFiltros:
+        estado: EstadoFiltros = {
             chave: card_filtro.obter_selecionados()
             for chave, (card_filtro, _) in self._filtros.items()
         }
+        estado["valor_venda"] = self._filtro_valor_venda
+        return estado
+
+    def definir_filtro_valor_venda(self, filtro: dict[str, str | float] | None) -> None:
+        if filtro is None:
+            self._filtro_valor_venda = None
+            return
+
+        operador = filtro.get("operator")
+        valor = filtro.get("value")
+        if (
+            operador not in {"<", "<=", ">", ">="}
+            or isinstance(valor, bool)
+            or not isinstance(valor, (int, float))
+            or not math.isfinite(valor)
+        ):
+            raise ValueError("Filtro de valor de venda inválido.")
+        self._filtro_valor_venda = {"operator": operador, "value": float(valor)}
 
     def _extrair_opcoes_filtro(self, chave: str, linhas: list) -> list[str]:
         opcoes = []
@@ -148,13 +181,16 @@ class DashboardController:
                 ).construir()
                 linhas_f = self.banco.executar_select(sql_f, params_f)
                 opcoes = self._extrair_opcoes_filtro(chave, linhas_f)
-                card_filtro.popular_filtro(opcoes, manter_selecao=estado_atual.get(chave))
+                selecao = estado_atual.get(chave)
+                if selecao is not None and not isinstance(selecao, list):
+                    raise ValueError(f"Estado inválido para o filtro '{chave}'.")
+                card_filtro.popular_filtro(opcoes, manter_selecao=selecao)
 
             self._atualizar_graficos(estado_atual)
         finally:
             self.banco.desconectar()
 
-    def _atualizar_graficos(self, estado_atual: dict[str, list[str]]) -> None:
+    def _atualizar_graficos(self, estado_atual: EstadoFiltros) -> None:
         for widget, qb, formatador in self._graficos:
             sql, params = qb.aplicar_filtros_dashboard(estado_atual).construir()
             resultado = self.banco.executar_select(sql, params)

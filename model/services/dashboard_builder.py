@@ -31,6 +31,7 @@ class DashboardBuilder:
         "vendedor": "SELECT COUNT(*) FROM vendedor",
         "localidade": "SELECT COUNT(*) FROM localidade",
         "categoria": "SELECT COUNT(*) FROM categoria",
+        "forma_pagamento": "SELECT COUNT(*) FROM forma_pagamento",
         "produto.vl_custo": "SELECT COUNT(*) FROM produto WHERE vl_custo IS NOT NULL AND vl_custo > 0",
         "venda.vl_desconto": "SELECT COUNT(*) FROM venda WHERE vl_desconto IS NOT NULL AND vl_desconto > 0",
     }

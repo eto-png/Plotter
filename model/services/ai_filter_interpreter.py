@@ -195,6 +195,92 @@ def _casar_opcoes(candidatos: list[str] | None, opcoes_disponiveis: list[str]) -
     return resultado
 
 
+def _parse_valor_monetario(valor: str, escala: str | None) -> float | None:
+    numero = valor.replace(" ", "")
+    if "." in numero and "," in numero:
+        numero = numero.replace(".", "").replace(",", ".")
+    elif "," in numero:
+        partes = numero.split(",")
+        numero = "".join(partes) if len(partes[-1]) == 3 else ".".join(partes)
+    elif "." in numero:
+        partes = numero.split(".")
+        numero = "".join(partes) if len(partes[-1]) == 3 else numero
+
+    try:
+        resultado = float(numero)
+    except ValueError:
+        return None
+
+    multiplicadores = {
+        "k": 1_000,
+        "mil": 1_000,
+        "milhao": 1_000_000,
+        "milhoes": 1_000_000,
+        "bilhao": 1_000_000_000,
+        "bilhoes": 1_000_000_000,
+    }
+    if escala in multiplicadores:
+        resultado *= multiplicadores[escala]
+    return resultado
+
+
+def _resolver_filtro_valor_venda(texto_usuario: str) -> dict[str, str | float] | None:
+    texto = _normalizar_mes(texto_usuario)
+    tem_contexto_valor = re.search(r"\b(?:valor|preco)\b", texto)
+    tem_moeda = re.search(r"\br\$", texto)
+    tem_contexto_comercial = re.search(r"\b(?:venda|vendas|veiculo|carro)\b", texto)
+    tem_escala_monetaria = re.search(
+        r"\b(?:mil|k|milhao|milhoes|bilhao|bilhoes)\b",
+        texto,
+    )
+    if not (tem_contexto_valor or tem_moeda or (tem_contexto_comercial and tem_escala_monetaria)):
+        return None
+
+    expressoes_operador = (
+        (r"\b(?:ate|no maximo|maximo de|limite de)\b", "<="),
+        (r"\b(?:abaixo de|menor que|inferior a|menos de)\b", "<"),
+        (r"\b(?:acima de|maior que|superior a|mais de)\b", ">"),
+        (r"\b(?:no minimo|minimo de|a partir de)\b", ">="),
+    )
+    operador = None
+    posicao_valor = None
+    for expressao, operador_candidato in expressoes_operador:
+        match = re.search(expressao, texto)
+        if match:
+            operador = operador_candidato
+            posicao_valor = match.end()
+            break
+    if operador is None or posicao_valor is None:
+        return None
+
+    match_valor = re.match(
+        r"\s*(?:r\$\s*)?(?P<valor>\d+(?:[.,]\d{3})*(?:,\d{1,2})?)"
+        r"(?:\s*(?P<escala>bilh(?:ao|oes)|milh(?:ao|oes)|mil|k))?",
+        texto[posicao_valor:],
+    )
+    if not match_valor:
+        return None
+
+    valor = _parse_valor_monetario(
+        match_valor.group("valor"),
+        match_valor.group("escala"),
+    )
+    if valor is None:
+        return None
+    return {"operator": operador, "value": valor}
+
+
+def _solicitou_limpar_filtros(texto_usuario: str) -> bool:
+    texto = _normalizar_mes(texto_usuario)
+    return bool(
+        re.search(
+            r"\b(?:limpa|limpar|limpe|remove|remover|remova|apaga|apagar|"
+            r"zera|zerar)\s+(?:todos?\s+os?\s+)?filtros?\b",
+            texto,
+        )
+    )
+
+
 class AIFilterInterpreter:
     """
     Interpreta um comando de filtro em linguagem natural usando o modelo Qwen local.
@@ -237,7 +323,7 @@ class AIFilterInterpreter:
         self,
         texto_usuario: str,
         opcoes_por_filtro: dict[str, list[str]],
-    ) -> dict[str, list[str] | None]:
+    ) -> dict[str, list[str] | dict[str, str | float] | None]:
         """
         Interpreta o texto do usuário e retorna o estado de filtros desejado.
 
@@ -251,6 +337,7 @@ class AIFilterInterpreter:
             Dicionário {chave: lista_selecionada | None}.
             - None significa "sem filtro nessa chave" (seleciona tudo).
             - Uma lista significa que somente esses valores devem ser selecionados.
+            - Um objeto em `valor_venda` representa um limite numérico da venda.
             Chaves ausentes no retorno = filtro não alterado.
 
         Lança:
@@ -258,6 +345,9 @@ class AIFilterInterpreter:
             ImportError: se llama-cpp-python não estiver instalado.
             RuntimeError: se o modelo retornar uma resposta inválida.
         """
+        if _solicitou_limpar_filtros(texto_usuario):
+            return {**{chave: None for chave in opcoes_por_filtro}, "valor_venda": None}
+
         agora = datetime.now()
         meses_deterministicos = (
             _resolver_meses_relativos(
@@ -268,6 +358,15 @@ class AIFilterInterpreter:
             if "mes" in opcoes_por_filtro
             else None
         )
+
+        filtro_valor = _resolver_filtro_valor_venda(texto_usuario)
+        if filtro_valor is not None:
+            resultado: dict[str, list[str] | dict[str, str | float] | None] = {
+                "valor_venda": filtro_valor
+            }
+            if meses_deterministicos is not None:
+                resultado["mes"] = meses_deterministicos
+            return resultado
 
         llm = self._get_llm()
 
@@ -300,8 +399,9 @@ REGRAS:
 3. Use null SOMENTE quando o usuário pedir explicitamente para mostrar tudo ou limpar/remover o filtro.
 4. Use uma lista de strings para selecionar valores específicos ou intervalos (ex: "até o mês passado" deve listar todos os meses disponíveis até {mes_passado_fmt}).
 5. Os valores da lista devem ser EXATAMENTE como aparecem nas opções disponíveis acima.
-6. Se o usuário pedir para limpar todos os filtros, retorne {{"mes": null, "categoria": null, "produto": null, "vendedor": null, "localidade": null}}.
+6. Se o usuário pedir para limpar todos os filtros, retorne null para todas as chaves de filtro disponíveis, incluindo "valor_venda".
 7. Para meses, use o formato exato das opções (ex: "jan/2026"), nunca invente valores fora da lista.
+8. Para limite numérico do valor da venda, use "valor_venda" como um objeto com "operator" (<, <=, > ou >=) e "value" numérico.
 
 EXEMPLOS:
 Usuário: "mostra só o mês de outubro"
@@ -356,8 +456,8 @@ Resposta: {{"mes": null, "categoria": null, "produto": null, "vendedor": null, "
             ) from exc
 
         # Valida e faz o match das opções reais
-        resultado_final: dict[str, list[str] | None] = {}
-        chaves_validas = set(opcoes_por_filtro.keys())
+        resultado_final: dict[str, list[str] | dict[str, str | float] | None] = {}
+        chaves_validas = set(opcoes_por_filtro.keys()) | {"valor_venda"}
 
         for chave, valor in resultado_bruto.items():
             if chave not in chaves_validas:
@@ -371,6 +471,18 @@ Resposta: {{"mes": null, "categoria": null, "produto": null, "vendedor": null, "
                 # Se nenhuma opção real correspondeu, não converte em None (que apagaria o filtro)
                 if casados:
                     resultado_final[chave] = casados
+            elif chave == "valor_venda" and isinstance(valor, dict):
+                operador = valor.get("operator")
+                limite = valor.get("value")
+                if (
+                    operador in {"<", "<=", ">", ">="}
+                    and not isinstance(limite, bool)
+                    and isinstance(limite, (int, float))
+                ):
+                    resultado_final[chave] = {
+                        "operator": operador,
+                        "value": float(limite),
+                    }
             # Ignora tipos inesperados
 
         # Regras temporais determinísticas têm prioridade sobre a interpretação de 'mes' do modelo

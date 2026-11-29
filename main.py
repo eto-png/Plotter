@@ -331,6 +331,11 @@ class Window(QtWidgets.QWidget):
         alguma_alteracao = False
 
         for chave, valores in resultado.items():
+            if chave == "valor_venda":
+                controller.definir_filtro_valor_venda(valores)
+                alguma_alteracao = True
+                continue
+
             if chave not in filtros:
                 continue
             card_filtro, _ = filtros[chave]
@@ -344,6 +349,27 @@ class Window(QtWidgets.QWidget):
         if resultado:
             partes = []
             for chave, valores in resultado.items():
+                if chave == "valor_venda":
+                    if isinstance(valores, dict):
+                        operador = valores.get("operator", "")
+                        valor = valores.get("value", 0)
+                        operador_texto = {
+                            "<": "abaixo de",
+                            "<=": "até",
+                            ">": "acima de",
+                            ">=": "a partir de",
+                        }.get(operador, operador)
+                        valor_formatado = (
+                            f"R$ {float(valor):,.2f}"
+                            .replace(",", "X")
+                            .replace(".", ",")
+                            .replace("X", ".")
+                        )
+                        partes.append(f"Valor de venda {operador_texto} {valor_formatado}")
+                    else:
+                        partes.append("Filtro de valor de venda removido")
+                    continue
+
                 if valores is None:
                     partes.append(f"{chave}: todos")
                 else:

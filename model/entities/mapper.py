@@ -66,6 +66,8 @@ COLUNAS DA PLANILHA (Nome -> Amostras):
 
         output = llm(prompt, max_tokens=1024, temperature=0.0, stop=["<|im_end|>", "```"])
         raw_text = "{" + output['choices'][0]['text'].strip()
+        if raw_text.startswith("{{"):
+            raw_text = raw_text[1:]
         
         if not raw_text.endswith("}"):
             match = re.search(r'\{.*\}', raw_text, re.DOTALL)

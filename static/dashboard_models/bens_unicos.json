@@ -9,6 +9,11 @@
       "requer_tabela": null
     },
     {
+      "chave": "forma_pagamento",
+      "titulo": "Forma de Pagamento",
+      "requer_tabela": "forma_pagamento"
+    },
+    {
       "chave": "categoria",
       "titulo": "Marca / Categoria",
       "requer_tabela": "categoria"
@@ -143,7 +148,7 @@
     {
       "id": "grafico_parcelamento_fallback",
       "tipo": "Pizza",
-      "titulo": "Vendas por Parcelamento",
+      "titulo": "Distribuição por Pagamento",
       "grid": {
         "row": 3,
         "col": 2,
@@ -153,8 +158,8 @@
       "requer_tabela": null,
       "fallback_para": "grafico_vendedores",
       "query": {
-        "query_base": "SELECT COALESCE(CAST(v.nr_parcelas AS TEXT) || 'x', 'À Vista'), COUNT(DISTINCT v.cd_venda) AS total FROM venda v JOIN lista_produtos lp ON v.cd_venda = lp.cd_venda JOIN produto p ON lp.cd_produto = p.cd_produto",
-        "group_by": "v.nr_parcelas",
+        "query_base": "SELECT COALESCE(NULLIF(fp.nm_forma_pagamento, ''), CAST(v.nr_parcelas AS TEXT) || 'x', 'Sem informação') AS forma_pagamento, COUNT(DISTINCT v.cd_venda) AS total FROM venda v LEFT JOIN forma_pagamento fp ON v.cd_forma_pagamento = fp.cd_forma_pagamento JOIN lista_produtos lp ON v.cd_venda = lp.cd_venda JOIN produto p ON lp.cd_produto = p.cd_produto",
+        "group_by": "forma_pagamento",
         "order_by": "total DESC",
         "limit": null
       },
