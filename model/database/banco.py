@@ -10,13 +10,14 @@ class Banco:
         self.connection = ""
 
     def conectar(self):
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
         try:
             self.connection = sqlite3.connect(self.db_path, check_same_thread=False)
             return self.connection
         
         except sqlite3.Error as e:
             print(f"Erro ao conectar ao banco {self.db_path}: {e}")
-            return None
+            raise
 
     def desconectar(self):
         if self.connection: self.connection.close()

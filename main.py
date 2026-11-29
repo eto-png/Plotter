@@ -13,6 +13,7 @@ from controller.ingestion_thread import IngestionThread
 from model.database.banco import BancoOperacoes
 from model.services.dashboard_builder import DashboardBuilder
 from view.dashboard import Dashboard
+from view.spreadsheet import SpreadsheetView
 from view.components.sidebar import Sidebar
 from view.components.titlebar import Titlebar
 
@@ -23,7 +24,6 @@ from model.services.dashboard_exporter import (
     exportar_dashboard_jpg,
     exportar_dashboard_pdf,
 )
-from view.components.sheet_viewer import SheetViewerDialog, carregar_dados_planilha
 
 class Window(QtWidgets.QWidget):
     def __init__(self):
@@ -48,6 +48,7 @@ class Window(QtWidgets.QWidget):
         self.settingsPage = Settings()
         self.loadingPage = Loading()
         self.dashboardPage = Dashboard()
+        self.spreadsheetPage = SpreadsheetView()
 
         #Esconde a barra de título e cria uma variavel pra armazenar a posição do mouse
         self.setWindowFlags(QtCore.Qt.FramelessWindowHint)
@@ -91,6 +92,7 @@ class Window(QtWidgets.QWidget):
         self.stack.addWidget(self.settingsPage)
         self.stack.addWidget(self.loadingPage)
         self.stack.addWidget(self.dashboardPage)
+        self.stack.addWidget(self.spreadsheetPage)
 
         #Adiciona o stack ao layout da main
         self.main_layout.addWidget(self.stack)
@@ -109,6 +111,8 @@ class Window(QtWidgets.QWidget):
         self.homePage.file_selected.connect(self.start_loading)
         #Recebe o sinal do "loading" e conecta à função de mudar de pagina
         self.loadingPage.finished.connect(self.change_screen)
+        #Volta da página da planilha para o dashboard
+        self.spreadsheetPage.back_to_dashboard.connect(lambda: self.change_screen(3))
 
         #Criação de uma variável para guardar a tela anterior
         self.previous_screen = 0
@@ -174,7 +178,7 @@ class Window(QtWidgets.QWidget):
             self.btnMenu.show()
             self.btnMenu.raise_()
 
-        elif indice == 3:  #Dashboard
+        elif indice in (3, 4):  #Dashboard ou Planilha
             self.btnMenu.hide()
             self.sidebar.set_mode("dashboard")
             self.sidebar.atualizar_dashboards(ativo_id=self.dashboardPage.nome_dashboard_atual)
@@ -210,6 +214,9 @@ class Window(QtWidgets.QWidget):
 
         if hasattr(self, "settingsPage"):
             self.settingsPage.sync_theme_buttons(theme)
+
+        if hasattr(self, "spreadsheetPage"):
+            self.spreadsheetPage.aplicar_tema()
 
         self.style().unpolish(self)
         self.style().polish(self)
@@ -433,9 +440,8 @@ class Window(QtWidgets.QWidget):
             return
 
         try:
-            titulo, abas = carregar_dados_planilha(nome_dashboard)
-            dialog = SheetViewerDialog(titulo, abas, parent=self)
-            dialog.exec()
+            self.spreadsheetPage.carregar_planilha(nome_dashboard)
+            self.change_screen(4)
         except Exception as exc:
             QtWidgets.QMessageBox.warning(
                 self,
