@@ -5,6 +5,7 @@ from config.paths import SCHEMA_DIR
 from controller.dashboard_controller import DashboardController
 from model.database.banco import BancoOperacoes
 from model.services.dashboard_builder import DashboardBuilder
+from view.components.charts import CardTitulo, CardKPI, LinhaDoTempo
 
 
 class Dashboard(QtWidgets.QWidget):
@@ -31,10 +32,16 @@ class Dashboard(QtWidgets.QWidget):
         self.container = QtWidgets.QWidget()
         self.container.setStyleSheet("background: transparent;")
         self.grid_layout = QtWidgets.QGridLayout(self.container)
-        self.grid_layout.setContentsMargins(20, 20, 20, 20)
-        self.grid_layout.setSpacing(16)
-        for col in range(3):
-            self.grid_layout.setColumnStretch(col, 1)
+        self.grid_layout.setContentsMargins(16, 16, 16, 16)
+        self.grid_layout.setHorizontalSpacing(16)
+        self.grid_layout.setVerticalSpacing(12)
+        # A área central ocupa aproximadamente dois terços da tela; a coluna
+        # lateral fica reservada para filtros e KPIs.
+        for coluna in range(12):
+            self.grid_layout.setColumnStretch(coluna, 1)
+        # A altura que sobrar na janela aumenta os gráficos inferiores,
+        # sem criar espaços entre o cabeçalho e o gráfico principal.
+        self.grid_layout.setRowStretch(2, 1)
 
         self.scroll_area.setWidget(self.container)
         layout_raiz.addWidget(self.scroll_area)
@@ -70,6 +77,19 @@ class Dashboard(QtWidgets.QWidget):
                         sub_widget.setParent(None)
                         sub_widget.deleteLater()
 
+    @staticmethod
+    def _ler_nome_exibicao_schema(nome_dashboard: str) -> str | None:
+        schema_path = SCHEMA_DIR / f"{nome_dashboard}_schema.json"
+        if not schema_path.exists():
+            return None
+        try:
+            dados = json.loads(schema_path.read_text(encoding="utf-8"))
+            metadados = dados.get("metadados", {})
+            nome = metadados.get("nome_exibicao")
+            return nome if isinstance(nome, str) and nome.strip() else None
+        except (OSError, json.JSONDecodeError):
+            return None
+
     def carregar_dashboard(self, nome_dashboard: str) -> dict:
         perfil = self._ler_perfil_schema(nome_dashboard)
         self._limpar_grid()
@@ -80,22 +100,63 @@ class Dashboard(QtWidgets.QWidget):
         builder = DashboardBuilder(perfil, self.banco)
         self.layout_data = builder.construir(self.controller, parent_view=self.container)
 
+        # Cabeçalho: título na área principal e filtros na coluna lateral.
+        nome_exibicao = self._ler_nome_exibicao_schema(nome_dashboard)
+        nome_perfil = builder.template.get("nome", perfil)
+        titulo = f"Dashboard de {nome_exibicao or nome_perfil}"
+        card_titulo = CardTitulo(self.container, titulo)
+        card_titulo.setFixedHeight(70)
         filtros = self.layout_data["filtros"]
+        largura_titulo = 6 if len(filtros) <= 3 else 4
+        self.grid_layout.addWidget(
+            card_titulo,
+            0,
+            0,
+            1,
+            largura_titulo,
+            QtCore.Qt.AlignmentFlag.AlignTop,
+        )
+
         if filtros:
-            filtros_layout = QtWidgets.QHBoxLayout()
-            filtros_layout.setSpacing(16)
-            for card_filtro in filtros:
-                filtros_layout.addWidget(card_filtro)
-            self.grid_layout.addLayout(filtros_layout, 0, 0, 1, 3)
+            colunas_por_filtro = max(1, (12 - largura_titulo) // len(filtros))
+            for indice, card_filtro in enumerate(filtros):
+                card_filtro.setMinimumSize(0, 86)
+                card_filtro.setMaximumHeight(86)
+                coluna = largura_titulo + indice * colunas_por_filtro
+                self.grid_layout.addWidget(card_filtro, 0, coluna, 1, colunas_por_filtro)
+        itens = [item["widget"] for item in self.layout_data["itens_grid"]]
+        kpis = [widget for widget in itens if isinstance(widget, CardKPI)]
+        graficos = [widget for widget in itens if not isinstance(widget, CardKPI)]
 
-        for item in self.layout_data["itens_grid"]:
-            self.grid_layout.addWidget(
-                item["widget"],
-                item["row"],
-                item["col"],
-                item["rowspan"],
-                item["colspan"],
-            )
+        # O gráfico temporal ocupa a área principal; os KPIs ficam agrupados à direita.
+        principal = next(
+            (widget for widget in graficos if isinstance(widget, LinhaDoTempo)),
+            graficos[0] if graficos else None,
+        )
+        if principal is not None:
+            principal.setMinimumSize(0, 250)
+            principal.setMaximumHeight(250)
+            self.grid_layout.addWidget(principal, 1, 0, 1, 8)
+            graficos.remove(principal)
 
+        if kpis:
+            coluna_kpis = QtWidgets.QWidget(self.container)
+            layout_kpis = QtWidgets.QVBoxLayout(coluna_kpis)
+            layout_kpis.setContentsMargins(0, 0, 0, 0)
+            layout_kpis.setSpacing(10)
+            altura_kpi = max(68, (250 - (len(kpis) - 1) * 10) // len(kpis))
+            for widget in kpis:
+                widget.setMinimumSize(0, 0)
+                widget.setFixedHeight(altura_kpi)
+                layout_kpis.addWidget(widget, 1)
+            self.grid_layout.addWidget(coluna_kpis, 1, 8, 1, 4)
+
+        if graficos:
+            qtd_graficos = len(graficos)
+            for indice, widget in enumerate(graficos):
+                widget.setMinimumSize(0, 320)
+                coluna = indice * 12 // qtd_graficos
+                proxima_coluna = (indice + 1) * 12 // qtd_graficos
+                self.grid_layout.addWidget(widget, 2, coluna, 1, proxima_coluna - coluna)
         self.controller.carregar_dashboard()
         return self.layout_data

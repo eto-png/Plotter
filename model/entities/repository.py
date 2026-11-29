@@ -26,6 +26,7 @@ class GenericDatabaseRepository:
                         case "produto":
                             padrao_valor_unitario = r"(?i)\b(valor|val|vlr|vl|vr|pre[çc]o)[\s_\-\.]*(unit[aá]rio|unit|unt|un)\b"
                             valor_unitario = None
+                            padrao_valor_venda = r"(?i)\b(preco_venda|valor_venda|valor_de_venda|vl_preco)\b"
 
                             padrao_valor_custo = r"(?i)\b((valor|val|vlr|vl|vr|pre[çc]o)[\s_\-\.]*)?(custo|cst)\b"
                             valor_custo = None
@@ -34,7 +35,10 @@ class GenericDatabaseRepository:
                             ds_obs = None
                             
                             for col in df.columns:
-                                if re.search(padrao_valor_unitario, col):
+                                if (
+                                    re.search(padrao_valor_unitario, col)
+                                    or re.search(padrao_valor_venda, col)
+                                ):
                                     valor_unitario = df.loc[df[coluna] == linha, col].values[0]
                                     continue
                             
@@ -105,7 +109,7 @@ class GenericDatabaseRepository:
                 col_dt_venda = coluna ; continue
             if coluna.lower() in ["parcelas", "nr_parcelas", "numero_parcelas"]:
                 col_nr_parcelas = coluna ; continue 
-            if coluna.lower() in ["total", "vl_total", "valor_total"]:
+            if coluna.lower() in ["total", "vl_total", "valor_total", "valor_de_venda"]:
                 col_vl_total = coluna ; continue
             if coluna.lower() in ["desconto", "vl_desconto", "valor_desconto"]:
                 col_vl_desconto = coluna ; continue
@@ -117,10 +121,18 @@ class GenericDatabaseRepository:
             #lista_produtos
             if coluna.lower() in ["quantidade", "qt_produto", "quantidade_produto"]:
                 col_qt_produto = coluna ; continue
-            if coluna.lower() in ["valor_unitario", "vl_unitario", "valor_unitario_produto"]:
+            if coluna.lower() in [
+                "valor_unitario", "vl_unitario", "valor_unitario_produto",
+                "preco_unitario", "preco_venda", "valor_venda", "valor_de_venda", "vl_preco",
+            ]:
                 col_vl_unitario = coluna ; continue
             if coluna.lower() in ["desconto_unitario", "pc_desconto_unitario", "percentual_desconto_unitario"]:
                 col_desconto_unitario = coluna ; continue
+
+        # Em planilhas de vendas, o valor da venda também é o preço unitário
+        # quando cada linha representa uma única unidade/pedido.
+        if col_vl_unitario is None and col_vl_total is not None:
+            col_vl_unitario = col_vl_total
 
         print(col_dt_venda)
 
@@ -177,12 +189,21 @@ class GenericDatabaseRepository:
                 ds_observacao = row.get(col_ds_observacao, None)
                 nm_cliente = row.get(col_nm_cliente, None)
 
+                if vl_total == 0:
+                    vl_total = vl_unitario * qt_produto
+
                 self.banco.inserir_venda(cd_localidade, cd_vendedor, cd_forma_pagamento, dt_venda, nr_parcelas, vl_total, vl_desconto, ds_observacao, nm_cliente)
 
                 lista_produto = (cd_venda, cd_produto)
 
-                qt_produto = row.get(col_qt_produto, None)
+                qt_produto = row.get(col_qt_produto, None) if col_qt_produto else 1
+                if qt_produto is None or pd.isna(qt_produto):
+                    # Uma linha representa uma unidade quando a planilha não
+                    # possui uma coluna explícita de quantidade.
+                    qt_produto = 1
                 vl_unitario = row.get(col_vl_unitario, None)
+                if vl_unitario is None or pd.isna(vl_unitario):
+                    vl_unitario = produto_info.get("vl_preco")
                 pc_desconto_unitario = row.get(col_desconto_unitario, None)
 
                 self.banco.inserir_lista_produtos(lista_produto[0], lista_produto[1], qt_produto, vl_unitario, pc_desconto_unitario)

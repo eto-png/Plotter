@@ -238,12 +238,11 @@ class Window(QtWidgets.QWidget):
         perfil = schema.get("perfil_dashboard") or DashboardBuilder.FALLBACK_PERFIL
         print(f"[App] Carregando dashboard '{dashboard_id}' em memória (perfil='{perfil}')...")
 
-        banco = BancoOperacoes(dashboard_id)
-        self.dashboard_controller = DashboardController(banco)
-        self.dashboard_layout_data = DashboardBuilder(perfil, banco).construir(
-            self.dashboard_controller
-        )
-        self.dashboard_controller.carregar_dashboard()
+        # Carrega os widgets na mesma pagina que esta adicionada ao stack.
+        # Construir um DashboardBuilder separado apenas deixava os widgets
+        # fora da tela visivel.
+        self.dashboard_layout_data = self.dashboardPage.carregar_dashboard(dashboard_id)
+        self.dashboard_controller = self.dashboardPage.controller
         print(
             f"[App] Dashboard '{dashboard_id}' pronto em memória "
             f"({len(self.dashboard_layout_data['filtros'])} filtros, "

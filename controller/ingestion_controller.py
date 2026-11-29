@@ -1,5 +1,6 @@
 import json
 import re
+import shutil
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -7,7 +8,7 @@ from typing import Callable
 
 import pandas as pd
 
-from config.paths import SCHEMA_DIR
+from config.paths import DASHBOARDS_DIR, SCHEMA_DIR, SHEETS_DIR
 from model.entities.mapper import SchemaMapper
 from model.entities.normalizer import SemanticNormalizer
 from model.entities.repository import GenericDatabaseRepository
@@ -42,9 +43,7 @@ class IngestionController:
             .decode("ascii")
         )
         slug = re.sub(r"[^a-zA-Z0-9]+", "_", sem_acento).strip("_").lower()
-        slug = slug or "dashboard"
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        return f"{slug}_{timestamp}"
+        return slug or "dashboard"
 
     @staticmethod
     def gerar_nome_exibicao(file_path: str | Path) -> str:
@@ -64,6 +63,15 @@ class IngestionController:
         if on_progress is not None:
             on_progress(step, percentage, message)
 
+    @staticmethod
+    def _salvar_planilha_original(caminho: Path) -> Path:
+        """Garante que a planilha usada na ingestão fique em data/sheets."""
+        SHEETS_DIR.mkdir(parents=True, exist_ok=True)
+        destino = SHEETS_DIR / caminho.name
+        if caminho.resolve() != destino.resolve():
+            shutil.copy2(caminho, destino)
+        return destino
+
     def executar(
         self,
         file_path: str | Path,
@@ -80,6 +88,8 @@ class IngestionController:
         dash_id = dashboard_id or self.gerar_id_dashboard(caminho)
         titulo_exibicao = nome_exibicao or self.gerar_nome_exibicao(caminho)
         arquivo_original = caminho.name
+        planilha_salva = self._salvar_planilha_original(caminho)
+        print(f"[Ingestion] Planilha original salva em: {planilha_salva}")
 
         print(f"[Ingestion] Iniciando ingestão de '{arquivo_original}' (id='{dash_id}')")
 
@@ -118,6 +128,9 @@ class IngestionController:
 
         # Etapa 2: Persistência no banco e criação do _schema.json
         print(f"[Ingestion] Etapa 5/6: Gravando dados no banco '{dash_id}.db'...")
+        banco_path = DASHBOARDS_DIR / f"{dash_id}.db"
+        if banco_path.exists():
+            banco_path.unlink()
         repository = GenericDatabaseRepository(dash_id)
         repository.inserir_extremidades(df_final, mapeamento)
         repository.inserir_vendas(df_final, mapeamento, salvar_schema=False)
