@@ -16,6 +16,12 @@ from model.services.profile_classifier import BusinessProfileClassifier
 from model.services.sanitizer import GenericDataSanitizer
 
 
+_PADRAO_COL_NAO_CATEGORICA = re.compile(
+    r"(?i)(?:^|_)(obs|observacao|descricao|email|telefone|cpf|cnpj|cep|"
+    r"matricula|endereco|codigo|id)(?:_|$)"
+)
+
+
 class IngestionController:
     """
     Orquestrador ponta a ponta da ingestão de planilhas:
@@ -64,6 +70,20 @@ class IngestionController:
             on_progress(step, percentage, message)
 
     @staticmethod
+    def _compartilhar_modelo_ia(origem, destino) -> None:
+        modelo = getattr(origem, "_llm", None)
+        caminho_origem = getattr(origem, "model_path", None)
+        caminho_destino = getattr(destino, "model_path", None)
+        if (
+            modelo is not None
+            and getattr(destino, "_llm", None) is None
+            and caminho_origem is not None
+            and caminho_destino is not None
+            and caminho_origem.resolve() == caminho_destino.resolve()
+        ):
+            destino._llm = modelo
+
+    @staticmethod
     def _salvar_planilha_original(caminho: Path) -> Path:
         """Garante que a planilha usada na ingestão fique em data/sheets."""
         SHEETS_DIR.mkdir(parents=True, exist_ok=True)
@@ -102,12 +122,21 @@ class IngestionController:
         # Etapa 1: Normalização semântica, mapeamento e classificação
         df_final = df_sanitizado.copy()
         normalizacoes: dict = {}
+        self.normalizer.mappings = {}
         if normalizar:
+            total_linhas = max(len(df_final), 1)
             colunas_texto = [
                 col
                 for col in df_final.columns
-                if pd.api.types.is_object_dtype(df_final[col])
-                or pd.api.types.is_string_dtype(df_final[col])
+                if (
+                    pd.api.types.is_object_dtype(df_final[col])
+                    or pd.api.types.is_string_dtype(df_final[col])
+                )
+                and not _PADRAO_COL_NAO_CATEGORICA.search(str(col))
+                and not (
+                    df_final[col].nunique(dropna=True) > 150
+                    and df_final[col].nunique(dropna=True) / total_linhas > 0.85
+                )
             ]
             print(f"[Ingestion] Etapa 2/6: Normalizando {len(colunas_texto)} coluna(s) de texto...")
             for col in colunas_texto:
@@ -116,9 +145,12 @@ class IngestionController:
         else:
             print("[Ingestion] Etapa 2/6: Normalização semântica ignorada.")
 
+        self._compartilhar_modelo_ia(self.normalizer, self.mapper)
+        self._compartilhar_modelo_ia(self.normalizer, self.classifier)
         print("[Ingestion] Etapa 3/6: Mapeando entidades da planilha...")
         mapeamento = self.mapper.mapear_entidades(df_final)
 
+        self._compartilhar_modelo_ia(self.mapper, self.classifier)
         print("[Ingestion] Etapa 4/6: Classificando perfil de negócio...")
         perfil, origem_classificacao = self.classifier.classificar_planilha_com_origem(
             df_final, mapa=mapeamento

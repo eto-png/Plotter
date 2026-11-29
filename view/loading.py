@@ -84,11 +84,12 @@ class Loading(QtWidgets.QWidget):
     self.progress_bar.setValue(percentage)
 
     for i in range(step + 1):
-      lbl = self.steps_labels[i]
-      font = lbl.font()
-      if not font.strikeOut():
-        font.setStrikeOut(True)
-        lbl.setFont(font)
+      if 0 <= i < len(self.steps_labels):
+        lbl = self.steps_labels[i]
+        font = lbl.font()
+        if not font.strikeOut():
+          font.setStrikeOut(True)
+          lbl.setFont(font)
 
     if percentage >= 100:
       self.finished.emit(3)

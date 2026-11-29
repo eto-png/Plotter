@@ -15,6 +15,8 @@ class SemanticNormalizer:
     Executa exclusivamente em memória RAM.
     """
 
+    BATCH_SIZE = 40
+
     def __init__(self, model_filename: str = "qwen2.5-3b-instruct-q4_k_m.gguf"):
         self.model_path = ROOT_DIR / "ai" / model_filename
         self._llm = None
@@ -42,15 +44,25 @@ class SemanticNormalizer:
             return df
 
         clean_df = df.copy()
-        raw_values = clean_df[col_name].dropna().astype(str).str.strip().unique().tolist()
+        serie_limpa = clean_df[col_name].map(
+            lambda value: str(value).strip() if pd.notna(value) else value
+        )
+        raw_values = [
+            value for value in serie_limpa.dropna().unique().tolist() if value != ""
+        ]
 
         if not raw_values:
+            clean_df[col_name] = serie_limpa
             return clean_df
 
-        mapping = self._process_with_ai(raw_values, col_name)
+        mapping: dict[str, str] = {}
+        for inicio in range(0, len(raw_values), self.BATCH_SIZE):
+            lote = raw_values[inicio:inicio + self.BATCH_SIZE]
+            mapping.update(self._process_with_ai(lote, col_name))
+
         self.mappings[col_name] = mapping
 
-        clean_df[col_name] = clean_df[col_name].replace(mapping)
+        clean_df[col_name] = serie_limpa.replace(mapping)
         return clean_df
 
     def _process_with_ai(self, values: list, col_name: str) -> dict:
@@ -93,6 +105,8 @@ Retorne EXCLUSIVAMENTE o objeto JSON contendo o mapeamento de TODOS os termos or
         )
 
         raw_text = "{" + output["choices"][0]["text"].strip()
+        if raw_text.startswith("{{"):
+            raw_text = raw_text[1:]
 
         if not raw_text.endswith("}"):
             match = re.search(r'\{.*\}', raw_text, re.DOTALL)
