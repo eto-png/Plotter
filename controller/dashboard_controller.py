@@ -164,6 +164,16 @@ class DashboardController:
                 texto = formatador(valor) if formatador else str(valor if valor is not None else 0)
                 widget.set_texto_kpi(texto)
             else:
+                # Bancos antigos ou planilhas sem preço/quantidade podem
+                # retornar NULL no valor agregado. Os componentes de desenho
+                # precisam de um número para calcular eixos, barras e fatias.
+                resultado = [
+                    tuple(0 if indice == 1 and valor is None else valor
+                          for indice, valor in enumerate(linha))
+                    if isinstance(linha, (tuple, list)) and len(linha) > 1
+                    else linha
+                    for linha in (resultado or [])
+                ]
                 if formatador is formatar_coluna_mes:
                     resultado = formatar_coluna_mes(resultado)
                 widget.atulizar_dados(resultado)

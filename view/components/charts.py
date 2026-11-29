@@ -21,7 +21,7 @@ class BaseGrafico(QWidget):
         
         # Variável interna da animação (1.0 = Gráfico 100% desenhado)
         self._progress = 1.0  
-        self.setMinimumSize(400, 260)
+        self.setMinimumSize(240, 180)
 
     # --- DEFINIÇÃO DA PROPRIEDADE DE ANIMAÇÃO ---
     @Property(float)
@@ -105,7 +105,7 @@ class LinhaDoTempo(BaseGrafico):
         #obrigatorio que os dados sejam uma coluna de data e outra de valor
         super().__init__(parent, dados, titulo)
 
-        self.setMinimumSize(850, 320)
+        self.setMinimumSize(360, 220)
         self.resize(850,320)
 
 
@@ -262,7 +262,7 @@ class BarrasH(BaseGrafico):
 
     def __init__(self, parent=None, dados=None, titulo=None, max_h=0, max_w=0):
         super().__init__(parent, dados, titulo)
-        self.setMinimumSize(850, 320)
+        self.setMinimumSize(320, 220)
         # self.resize(850, 320)
 
     def paintEvent(self, event):
@@ -399,7 +399,7 @@ class BarrasH(BaseGrafico):
 class BarrasV(BaseGrafico):
     def __init__(self, parent=None, dados=None, titulo=""):
         super().__init__(parent, dados, titulo)
-        self.setMinimumSize(600, 600)
+        self.setMinimumSize(260, 220)
 
     def paintEvent(self, event):
         # 1. Pinta o card base e o título
@@ -598,7 +598,7 @@ class Pizza(BaseGrafico):
     def __init__(self, parent=None, dados=None, titulo=None):
         super().__init__(parent, dados, titulo)
         # Um pouco mais largo que os KPIs para acomodar a pizza à esquerda e a legenda à direita
-        self.setMinimumSize(500, 320)
+        self.setMinimumSize(280, 220)
         self.resize(500, 320)
 
     def paintEvent(self, event):
@@ -762,3 +762,35 @@ class CardFiltro(BaseGrafico):
 
     def paintEvent(self, event):
         super().paintEvent(event)
+
+
+class CardTitulo(QWidget):
+    """Banner de título do dashboard — ocupa largura total (colspan 3) e exibe
+    apenas o nome do dashboard centralizado, sem barra de título interna."""
+
+    def __init__(self, parent=None, titulo_dashboard: str = ""):
+        super().__init__(parent)
+        self.settings = QSettings("TCC", "Plotter")
+        self.tema = TemaEscuro() if str(self.settings.value("theme", "dark")).lower() == "dark" else TemaClaro()
+        self.titulo_dashboard = titulo_dashboard
+        self.fonte = "Poppins"
+        self.setMinimumHeight(52)
+
+    # ------------------------------------------------------------------
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        # Fundo arredondado
+        cor_fundo = QColor(self.tema.FUNDO_CARD)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()), 6, 6)
+        painter.fillPath(path, QBrush(cor_fundo))
+
+        # Texto centrado
+        font = QFont(self.fonte, 11, QFont.Weight.Medium)
+        painter.setFont(font)
+        painter.setPen(QColor(self.tema.TEXTO_PRINCIPAL))
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.titulo_dashboard)
+
+        painter.end()

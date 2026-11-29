@@ -7,7 +7,11 @@ from config.locales import languages
 from view.home import Home
 from view.settings import Settings
 from view.loading import Loading
-from view.testeIA import Test #Testes, possivelmente apagar depois
+from controller.dashboard_controller import DashboardController
+from controller.ingestion_controller import IngestionController
+from controller.ingestion_thread import IngestionThread
+from model.database.banco import BancoOperacoes
+from model.services.dashboard_builder import DashboardBuilder
 from view.dashboard import Dashboard
 from view.components.sidebar import Sidebar
 from view.components.titlebar import Titlebar
@@ -225,17 +229,34 @@ class Window(QtWidgets.QWidget):
         self.loadingPage.retranslate(lang_code)
 
     def start_loading(self, file_path: str):
+        print(f"[App] Planilha selecionada: {file_path}")
         self.loadingPage.reset()
         self.change_screen(2)
 
-        print(f"Iniciando análise de planilha: {file_path}") #Só para testar
         current_lang = self.settings.value("language", "pt_BR")
 
-        self.teste = Test(file_path, current_lang)
-        self.teste.started_steps.connect(self.loadingPage.setup_etapas)
-        self.teste.step_changed.connect(self.loadingPage.on_step_changed)
-        self.teste.failed.connect(self.loadingPage.on_failed)
-        self.teste.start()
+        self.ingestion_thread = IngestionThread(file_path, current_lang, parent=self)
+        self.ingestion_thread.started_steps.connect(self.loadingPage.setup_etapas)
+        self.ingestion_thread.step_changed.connect(self.loadingPage.on_step_changed)
+        self.ingestion_thread.finished_success.connect(self.on_ingestion_finished)
+        self.ingestion_thread.failed.connect(self.loadingPage.on_failed)
+        self.ingestion_thread.start()
+
+    def on_ingestion_finished(self, dashboard_id: str):
+        schema = IngestionController.carregar_schema(dashboard_id) or {}
+        perfil = schema.get("perfil_dashboard") or DashboardBuilder.FALLBACK_PERFIL
+        print(f"[App] Carregando dashboard '{dashboard_id}' em memória (perfil='{perfil}')...")
+
+        # Carrega os widgets na mesma pagina que esta adicionada ao stack.
+        # Construir um DashboardBuilder separado apenas deixava os widgets
+        # fora da tela visivel.
+        self.dashboard_layout_data = self.dashboardPage.carregar_dashboard(dashboard_id)
+        self.dashboard_controller = self.dashboardPage.controller
+        print(
+            f"[App] Dashboard '{dashboard_id}' pronto em memória "
+            f"({len(self.dashboard_layout_data['filtros'])} filtros, "
+            f"{len(self.dashboard_layout_data['itens_grid'])} widgets)."
+        )
 
     # -------------------------------------------------------------------------
     # Interpretação de filtros por IA
