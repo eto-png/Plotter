@@ -42,6 +42,66 @@ QLabel {
 }
 
 /*Estilos da sidebar*/
+#sidebar{
+  background-color: #1A1C2A;
+}
+
+#menuRow {
+  background-color: #807E7E7E;
+}
+
+#btnConfig, #btnNewDash, #btnDashItem, #btnPDF, #btnJPG {
+  color: #FFFFFF;
+}
+
+#sbOptTitle {
+  color: #8C8A8A;
+}
+
+#btnConfig:hover, #btnNewDash:hover {
+  color: #8C8A8A;
+}
+
+#btnDashItem:hover, #btnDashItem:checked {
+  background-color: #2b2d38;
+  padding: 3 0 3 10;
+  border-radius: 5px;
+}
+
+#btnPDF:hover, #btnJPG:hover {
+  background-color: #2b2d38;
+  padding: 3 0 3 10;
+  border-radius: 5px;
+}
+
+#btnNewDash {
+  qproperty-icon: url("assets/images/plus.svg")
+}
+
+#btnCloseSidebar {
+  qproperty-icon: url("assets/images/x.svg")
+}
+
+QLabel#sbOptIcon_history {
+  qproperty-pixmap: url("assets/images/dark/dashboard-dark.svg")
+}
+
+QLabel#sbOptIcon_data {
+  qproperty-pixmap: url("assets/images/dark/database-dark.svg")
+}
+
+QLabel#sbOptIcon_export {
+  qproperty-pixmap: url("assets/images/dark/export-dark.svg")
+}
+
+QLabel#sbOptIcon_dash {
+  qproperty-pixmap: url("assets/images/dark/dashboard-dark.svg")
+}
+
+#btnConfig {
+  qproperty-icon: url("assets/images/settings.svg")
+}
+
 #scroll, #scroll_content {
   background-color: transparent;
 }
@@ -174,24 +234,10 @@ Window[mode="maximized"] #btnDark, Window[mode="maximized"] #btnLight, Window[mo
   padding: 8px;
 }
 
-#btnFast, #btnStandard, #btnDetailed {
-  font-size: 12px;
-  padding: 6px 0px 6px 0px;
-  background-color: transparent;
-}
-
-#btnFast {
-  border-top-left-radius: 12px;
-  border-bottom-left-radius: 12px;
-}
 
 #btnDetailed {
   border-top-right-radius: 12px;
   border-bottom-right-radius: 12px;
-}
-
-Window[mode="maximized"] #btnFast, Window[mode="maximized"] #btnStandard, Window[mode="maximized"] #btnDetailed {
-  font-size: 16px;
 }
 
 #borderAnalise {

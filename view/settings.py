@@ -41,7 +41,6 @@ class Settings(QtWidgets.QWidget):
         #Cria o layout de cada linha da div
         row1 = QtWidgets.QHBoxLayout()
         row2 = QtWidgets.QHBoxLayout()
-        row3 = QtWidgets.QHBoxLayout()
 
         self.translatable_cards = [] #Cria uma lista para guardar as informações das labels dos cards que precisam de tradução
 
@@ -79,52 +78,31 @@ class Settings(QtWidgets.QWidget):
         row1.addWidget(card_tema) #Adiciona o card "Tema" na primeira linha
 
 
-        #Criação do card "Nivel de analise"
-        #ATENÇÃO: ta faltando fazer a animação dos botões, dei uma olhada e fiz uns testes mas putaquepariu que dor de cabeça do caralho pra fazer essa merda funcionar.
-        card_analise, layout_analise = self.new_card(f"{IMAGES_DIR}/brain-circuit.svg", "analysis_title", "analysis_txt")
-
-        container_analise = QtWidgets.QWidget() #Criação do container que engloba os botões
-
-        layout_container_analise = QtWidgets.QVBoxLayout(container_analise) #Criação do layout para o container, fazendo com que seja mais facil de englobar por um todo o conteudo
-        layout_container_analise.setContentsMargins(2, 2, 2, 2)
-        layout_container_analise.setSpacing(0)
-
-        #indicator_analise = QtWidgets.QFrame(container_analise) #Criação do frame que fica de fundo do botão selecionado
-        #indicator_analise.setObjectName("indicatorAnalise")
-
-        border_analise = QtWidgets.QFrame(container_analise) #Criação do frame para fazer a borda que engloba os botões
-        border_analise.setObjectName("borderAnalise")
-
-        layout_container_analise.addWidget(border_analise) #Adiciona o frame de borda ao layout do container
-
-        self.btnFast = QtWidgets.QPushButton() #Criação dos botões do card "Analise"
-        self.btnFast.setObjectName("btnFast")
-        self.btnStandard = QtWidgets.QPushButton()
-        self.btnStandard.setObjectName("btnStandard")
-        self.btnDetailed = QtWidgets.QPushButton()
-        self.btnDetailed.setObjectName("btnDetailed")
-
-        self.btnFast.setCheckable(True) #Permite os botões serem checaveis
-        self.btnStandard.setCheckable(True)
-        self.btnDetailed.setCheckable(True)
-
-        group_analise = QtWidgets.QButtonGroup(self) #Criação do grupo de botões do card
-        group_analise.setExclusive(True) #Permite exclusividade na seleção do botão, permitindo so 1 por vez
-
-        group_analise.addButton(self.btnFast) #Adiciona os botões ao grupo
-        group_analise.addButton(self.btnStandard)
-        group_analise.addButton(self.btnDetailed)
-
-        self.btnStandard.setChecked(True) #Faz o botão "Padrão" ser o ativado por padrão
-
-        layout_btn_analise = QtWidgets.QHBoxLayout(border_analise) #Criação do layout horizontal para os botões
-        layout_btn_analise.setContentsMargins(0, 0, 0, 0)
-        layout_btn_analise.addWidget(self.btnFast) #Adiciona os botões ao layout criado acima
-        layout_btn_analise.addWidget(self.btnStandard)
-        layout_btn_analise.addWidget(self.btnDetailed)
-
-        layout_analise.addWidget(container_analise) #Adiciona o container ao layout principal do card
-        row1.addWidget(card_analise) #Adiciona o card na linha 1
+        #Criação do card "Separador"
+        card_separador, layout_separador = self.new_card(f"{IMAGES_DIR}/file.svg", "separator_title", "separator_txt")
+        
+        self.btnComma = QtWidgets.QPushButton() #Cria os botões
+        self.btnComma.setObjectName("btnComma")
+        self.btnPoint = QtWidgets.QPushButton()
+        self.btnPoint.setObjectName("btnPoint")
+        
+        self.btnComma.setCheckable(True) #Torna os botões checaveis
+        self.btnPoint.setCheckable(True)
+        
+        group_separador = QtWidgets.QButtonGroup(self) #Cria o grupo dos botões
+        group_separador.setExclusive(True) #Habilita a exclusividade de check nos botões do grupo
+        
+        group_separador.addButton(self.btnComma) #Adiciona os botões no grupo
+        group_separador.addButton(self.btnPoint)
+        
+        self.btnComma.setChecked(True) #Faz o botão de virgula estar checado por padrao
+        
+        layout_btn_separador = QtWidgets.QHBoxLayout() #Cria o layout para os botões
+        layout_btn_separador.addWidget(self.btnComma) #Adiciona os botões ao layout
+        layout_btn_separador.addWidget(self.btnPoint)
+        
+        layout_separador.addLayout(layout_btn_separador) #Adiciona o layout dos botões no layout do card
+        row1.addWidget(card_separador) #Adiciona o card na linha 3
 
 
         #Criação do card "Linguagem"
@@ -159,46 +137,6 @@ class Settings(QtWidgets.QWidget):
         row2.addWidget(card_data) #Adiciona o card na linha 2
 
 
-        #Criação do card "Resumo"
-        card_resumo, layout_resumo = self.new_card(f"{IMAGES_DIR}/summary.svg", "summary_title", "summary_txt")
-
-        #Instancia o switch toggle
-        self.switch_resumo = SwitchToggle()
-        self.switch_resumo.setChecked(False)  #Começa desligado
-
-        layout_resumo.addWidget(self.switch_resumo)
-        layout_resumo.addStretch()
-
-        row3.addWidget(card_resumo)
-
-
-        #Criação do card "Separador"
-        card_separador, layout_separador = self.new_card(f"{IMAGES_DIR}/file.svg", "separator_title", "separator_txt")
-
-        self.btnComma = QtWidgets.QPushButton() #Cria os botões
-        self.btnComma.setObjectName("btnComma")
-        self.btnPoint = QtWidgets.QPushButton()
-        self.btnPoint.setObjectName("btnPoint")
-
-        self.btnComma.setCheckable(True) #Torna os botões checaveis
-        self.btnPoint.setCheckable(True)
-
-        group_separador = QtWidgets.QButtonGroup(self) #Cria o grupo dos botões
-        group_separador.setExclusive(True) #Habilita a exclusividade de check nos botões do grupo
-
-        group_separador.addButton(self.btnComma) #Adiciona os botões no grupo
-        group_separador.addButton(self.btnPoint)
-
-        self.btnComma.setChecked(True) #Faz o botão de virgula estar checado por padrao
-
-        layout_btn_separador = QtWidgets.QHBoxLayout() #Cria o layout para os botões
-        layout_btn_separador.addWidget(self.btnComma) #Adiciona os botões ao layout
-        layout_btn_separador.addWidget(self.btnPoint)
-
-        layout_separador.addLayout(layout_btn_separador) #Adiciona o layout dos botões no layout do card
-        row3.addWidget(card_separador) #Adiciona o card na linha 3
-
-
         self.btnBack = QtWidgets.QPushButton()
         self.btnBack.setFixedSize(120, 35)
         self.btnBack.setObjectName("btnBack")
@@ -207,7 +145,6 @@ class Settings(QtWidgets.QWidget):
 
         layout_container.addLayout(row1) #Adiciona a primeira linha ao layout da div
         layout_container.addLayout(row2) #Adiciona a segunda linha ao layout da div
-        layout_container.addLayout(row3) #Adiciona a terceira linha ao layout da div
         layout_container.addWidget(self.btnBack, alignment= QtCore.Qt.AlignCenter)
 
         #Adiciona os elementos ao layout principal
@@ -215,7 +152,7 @@ class Settings(QtWidgets.QWidget):
         layout_settings.addWidget(settings_container)
         layout_settings.addStretch()
 
-        buttons = [self.btnDark, self.btnLight, self.btnSystem, self.btnFast, self.btnStandard, self.btnDetailed, self.combo_language, self.combo_data, self.btnComma, self.btnPoint, self.btnBack]
+        buttons = [self.btnDark, self.btnLight, self.btnSystem, self.combo_language, self.combo_data, self.btnComma, self.btnPoint, self.btnBack]
         for btn in buttons:
             btn.setCursor(QtCore.Qt.PointingHandCursor)
 
@@ -295,10 +232,6 @@ class Settings(QtWidgets.QWidget):
         self.btnDark.setText(texts["btn_dark"])
         self.btnLight.setText(texts["btn_light"])
         self.btnSystem.setText(texts["btn_system"])
-
-        self.btnFast.setText(texts["btn_fast"])
-        self.btnStandard.setText(texts["btn_standard"])
-        self.btnDetailed.setText(texts["btn_detailed"])
 
         self.combo_language.blockSignals(True)
         if lang_code == "pt_BR":

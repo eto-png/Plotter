@@ -302,11 +302,13 @@ class Sidebar(QtWidgets.QFrame):
 
     for dash in dashboards:
       dash_id = dash["id"]
-      texto = f"• {dash['nome']}" if dash_id == ativo_id else dash["nome"]
-      btn_item = ElidedButton(texto)
+      is_ativo = dash_id == ativo_id
+      btn_item = ElidedButton(dash["nome"])
       btn_item.setCursor(QtCore.Qt.PointingHandCursor)
       btn_item.setObjectName("btnDashItem")
       btn_item.setToolTip(dash["nome"])
+      btn_item.setCheckable(True)
+      btn_item.setChecked(is_ativo)
       btn_item.clicked.connect(lambda _checked=False, d_id=dash_id: self.dashboard_selected.emit(d_id))
       layout.addWidget(btn_item)
 
@@ -316,7 +318,7 @@ class Sidebar(QtWidgets.QFrame):
     """Recarrega a lista de dashboards reais nas views Home e Dashboard."""
     dashboards = self.listar_dashboards_disponiveis()
     self._popular_lista_dashboards(self.dash_list, dashboards, ativo_id=ativo_id)
-    self._popular_lista_dashboards(self.home_dash_list, dashboards, ativo_id=ativo_id)
+    self._popular_lista_dashboards(self.home_dash_list, dashboards, ativo_id=None)
 
   def set_dashboard_info(self, nome_dashboard: str | None) -> None:
     """Atualiza o botão da seção 'Dados desse Dashboard' com a planilha ativa."""
