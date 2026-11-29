@@ -7,6 +7,11 @@ languages = {
     #Configurações sidebar dashboard
     "menu_newdash": "Novo Dashboard",
     "menu_datadash": "Dados desse Dashboard",
+    "dashboard_info_name": "Nome",
+    "dashboard_info_profile": "Perfil do negócio",
+    "dashboard_info_file": "Arquivo original",
+    "dashboard_info_unknown": "Não informado",
+    "dashboard_info_empty": "Nenhuma planilha carregada.",
     "menu_export": "Exportar",
     "menu_pdf": "Exportar como .PDF",
     "menu_jpg": "Exportar como .JPG",
@@ -70,6 +75,11 @@ languages = {
       #Configurações sidebar dashboard
       "menu_newdash": "New Dashboard",
       "menu_datadash": "Data from this Dashboard",
+      "dashboard_info_name": "Name",
+      "dashboard_info_profile": "Business profile",
+      "dashboard_info_file": "Original file",
+      "dashboard_info_unknown": "Not specified",
+      "dashboard_info_empty": "No spreadsheet loaded.",
       "menu_export": "Export",
       "menu_pdf": "Export as .PDF",
       "menu_jpg": "Export as .JPG",

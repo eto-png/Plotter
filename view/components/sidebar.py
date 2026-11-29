@@ -1,4 +1,6 @@
-from config.paths import FONTS_DIR, IMAGES_DIR, STYLE_PATH
+import json
+from pathlib import Path
+from config.paths import DASHBOARD_MODELS_DIR, DASHBOARDS_DIR, FONTS_DIR, IMAGES_DIR, SCHEMA_DIR, STYLE_PATH
 from PySide6 import QtCore, QtGui, QtWidgets
 from config.locales import languages
 
@@ -7,11 +9,15 @@ class Sidebar(QtWidgets.QFrame):
   animation_finished = QtCore.Signal(bool)
   change_page = QtCore.Signal(int)
   ai_prompt = QtCore.Signal(str)
+  dashboard_selected = QtCore.Signal(str)
+  export_requested = QtCore.Signal(str)
 
   def __init__(self, parent=None):
     super().__init__(parent)
     self.setObjectName("sidebar")
     self.is_fixed = False
+    self._lang_code = "pt_BR"
+    self._dashboard_info_id: str | None = None
 
     self.main_layout = QtWidgets.QVBoxLayout(self)
     self.main_layout.setContentsMargins(12, 0, 12, 0)
@@ -25,6 +31,7 @@ class Sidebar(QtWidgets.QFrame):
 
     self.stack.addWidget(self.home_view)  # Índice 0
     self.stack.addWidget(self.dashboard_view)  # Índice 1
+    self.atualizar_dashboards()
 
   def create_home_view(self) -> QtWidgets.QWidget:
     widget = QtWidgets.QWidget()
@@ -47,6 +54,20 @@ class Sidebar(QtWidgets.QFrame):
     # Título "Outros dashboards"
     history_title, self.lblHistory = self.create_title("history")
 
+    # Lista de dashboards salvos na Home
+    self.home_scroll = QtWidgets.QScrollArea()
+    self.home_scroll.setWidgetResizable(True)
+    self.home_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+    self.home_scroll.setMaximumHeight(200)
+    self.home_scroll.setObjectName("scroll")
+
+    self.home_scroll_content = QtWidgets.QWidget()
+    self.home_scroll_content.setObjectName("scroll_content")
+    self.home_dash_list = QtWidgets.QVBoxLayout(self.home_scroll_content)
+    self.home_dash_list.setContentsMargins(0, 0, 0, 0)
+    self.home_dash_list.addStretch()
+    self.home_scroll.setWidget(self.home_scroll_content)
+
     # Botão "Configurações" da Home
     self.btnHomeConfig = QtWidgets.QPushButton()
     self.btnHomeConfig.setIcon(QtGui.QIcon())
@@ -58,6 +79,7 @@ class Sidebar(QtWidgets.QFrame):
     # Montagem do layout
     layout.addLayout(header_layout)
     layout.addLayout(history_title)  # <- Corrigido (addLayout)
+    layout.addWidget(self.home_scroll)
     layout.addWidget(self.create_divider())  # <- Linha criada pela função
     layout.addWidget(self.btnHomeConfig)
     layout.addStretch()
@@ -89,18 +111,15 @@ class Sidebar(QtWidgets.QFrame):
     self.scroll_content.setObjectName("scroll_content")
     self.dash_list = QtWidgets.QVBoxLayout(self.scroll_content)
     self.dash_list.setContentsMargins(0, 0, 0, 0)
-
-    for name in ["Bolo du Bom", "Joalheria Jóia", "Padoca do Pedroca", "ado", "ado", "ado", "ado"]:
-      btn_item = QtWidgets.QPushButton(name)
-      btn_item.setCursor(QtCore.Qt.PointingHandCursor)
-      btn_item.setObjectName("btnDashItem")
-      self.dash_list.addWidget(btn_item)
-
     self.dash_list.addStretch()
     self.scroll.setWidget(self.scroll_content)
 
     #Categoria "Dados desse Dashboard"
     data_title, self.lblData = self.create_title("data")
+    self.lblDataInfo = QtWidgets.QLabel()
+    self.lblDataInfo.setObjectName("lblDataInfo")
+    self.lblDataInfo.setWordWrap(True)
+    self.lblDataInfo.setStyleSheet("font-size: 11px; color: #9aa0a6; padding: 2px 6px 6px 6px;")
 
     #Categoria "Exportar"
     export_title, self.lblExport = self.create_title("export")
@@ -108,9 +127,11 @@ class Sidebar(QtWidgets.QFrame):
     #Botões de exportar
     self.btnPDF.setObjectName("btnPDF")
     self.btnPDF.setCursor(QtCore.Qt.PointingHandCursor)
+    self.btnPDF.clicked.connect(lambda: self.export_requested.emit("pdf"))
     self.btnJPG = QtWidgets.QPushButton()
     self.btnJPG.setObjectName("btnJPG")
     self.btnJPG.setCursor(QtCore.Qt.PointingHandCursor)
+    self.btnJPG.clicked.connect(lambda: self.export_requested.emit("jpg"))
 
     #Botão "Configurações"
     self.btnDashConfig = QtWidgets.QPushButton()
@@ -151,6 +172,7 @@ class Sidebar(QtWidgets.QFrame):
     layout.addWidget(self.scroll)
     layout.addWidget(self.create_divider())
     layout.addLayout(data_title)
+    layout.addWidget(self.lblDataInfo)
     layout.addWidget(self.create_divider())
     layout.addLayout(export_title)
     layout.addWidget(self.btnPDF)
@@ -189,6 +211,133 @@ class Sidebar(QtWidgets.QFrame):
     title_layout.addStretch()
 
     return title_layout, lbl_title
+
+  @staticmethod
+  def listar_dashboards_disponiveis() -> list[dict[str, str]]:
+    """
+    Lê os bancos .db válidos (tamanho > 0) em DASHBOARDS_DIR e combina com
+    os metadados de SCHEMA_DIR/<id>_schema.json.
+    """
+    dashboards: list[dict[str, str]] = []
+    if not DASHBOARDS_DIR.exists():
+      return dashboards
+
+    for db_path in sorted(DASHBOARDS_DIR.glob("*.db"), key=lambda p: p.stat().st_mtime, reverse=True):
+      if db_path.stat().st_size <= 0:
+        continue
+
+      dash_id = db_path.stem
+      nome_exibicao = dash_id
+      schema_path = SCHEMA_DIR / f"{dash_id}_schema.json"
+      if schema_path.exists():
+        try:
+          conteudo = schema_path.read_text(encoding="utf-8").strip()
+          if conteudo:
+            dados = json.loads(conteudo)
+            nome_exibicao = (
+              dados.get("metadados", {}).get("nome_exibicao")
+              or dash_id
+            )
+        except (OSError, json.JSONDecodeError):
+          pass
+
+      dashboards.append({"id": dash_id, "nome": str(nome_exibicao)})
+
+    return dashboards
+
+  @staticmethod
+  def _limpar_layout_dashboards(layout: QtWidgets.QVBoxLayout) -> None:
+    while layout.count():
+      item = layout.takeAt(0)
+      widget = item.widget()
+      if widget is not None:
+        widget.setParent(None)
+        widget.deleteLater()
+
+  def _popular_lista_dashboards(
+    self,
+    layout: QtWidgets.QVBoxLayout,
+    dashboards: list[dict[str, str]],
+    ativo_id: str | None = None,
+  ) -> None:
+    self._limpar_layout_dashboards(layout)
+
+    if not dashboards:
+      lbl_vazio = QtWidgets.QLabel("Nenhum dashboard salvo")
+      lbl_vazio.setStyleSheet("font-size: 11px; color: #9aa0a6; padding: 4px 6px;")
+      layout.addWidget(lbl_vazio)
+      layout.addStretch()
+      return
+
+    for dash in dashboards:
+      dash_id = dash["id"]
+      texto = f"• {dash['nome']}" if dash_id == ativo_id else dash["nome"]
+      btn_item = QtWidgets.QPushButton(texto)
+      btn_item.setCursor(QtCore.Qt.PointingHandCursor)
+      btn_item.setObjectName("btnDashItem")
+      btn_item.setToolTip(dash["nome"])
+      btn_item.clicked.connect(lambda _checked=False, d_id=dash_id: self.dashboard_selected.emit(d_id))
+      layout.addWidget(btn_item)
+
+    layout.addStretch()
+
+  def atualizar_dashboards(self, ativo_id: str | None = None) -> None:
+    """Recarrega a lista de dashboards reais nas views Home e Dashboard."""
+    dashboards = self.listar_dashboards_disponiveis()
+    self._popular_lista_dashboards(self.dash_list, dashboards, ativo_id=ativo_id)
+    self._popular_lista_dashboards(self.home_dash_list, dashboards, ativo_id=ativo_id)
+
+  def set_dashboard_info(self, nome_dashboard: str | None) -> None:
+    """Atualiza nome, perfil de negócio e arquivo original do dashboard."""
+    texts = languages.get(self._lang_code, languages["pt_BR"])
+    if not nome_dashboard:
+      self._dashboard_info_id = None
+      self.lblDataInfo.setText(texts["dashboard_info_empty"])
+      self.lblDataInfo.setToolTip("")
+      return
+
+    self._dashboard_info_id = nome_dashboard
+    arquivo_original = ""
+    nome_exibicao = nome_dashboard
+    perfil_id = ""
+
+    schema_path = SCHEMA_DIR / f"{nome_dashboard}_schema.json"
+    if schema_path.exists():
+      try:
+        conteudo = schema_path.read_text(encoding="utf-8").strip()
+        if conteudo:
+          dados = json.loads(conteudo)
+          if isinstance(dados, dict):
+            meta = dados.get("metadados")
+            if not isinstance(meta, dict):
+              meta = {}
+            arquivo = meta.get("arquivo_original")
+            exibicao = meta.get("nome_exibicao")
+            perfil = dados.get("perfil_dashboard")
+            arquivo_original = arquivo if isinstance(arquivo, str) else ""
+            nome_exibicao = exibicao if isinstance(exibicao, str) and exibicao else nome_dashboard
+            perfil_id = perfil if isinstance(perfil, str) else ""
+      except (OSError, json.JSONDecodeError):
+        pass
+
+    nome_perfil = perfil_id or texts["dashboard_info_unknown"]
+    if perfil_id and Path(perfil_id).name == perfil_id:
+      perfil_path = DASHBOARD_MODELS_DIR / f"{perfil_id}.json"
+      try:
+        conteudo_perfil = perfil_path.read_text(encoding="utf-8")
+        dados_perfil = json.loads(conteudo_perfil)
+        if isinstance(dados_perfil, dict):
+          nome_perfil = dados_perfil.get("nome") or nome_perfil
+      except (OSError, json.JSONDecodeError):
+        pass
+
+    nome_arquivo = Path(arquivo_original).name if arquivo_original else texts["dashboard_info_unknown"]
+    self.lblDataInfo.setText(
+      f"{texts['dashboard_info_name']}: {nome_exibicao}\n"
+      f"{texts['dashboard_info_profile']}: {nome_perfil}\n"
+      f"{texts['dashboard_info_file']}: {nome_arquivo}"
+    )
+    self.lblDataInfo.setToolTip(arquivo_original)
 
   def set_mode(self, mode: str):
     self.setProperty("mode", mode)
@@ -243,6 +392,7 @@ class Sidebar(QtWidgets.QFrame):
       self.inputAI.setPlaceholderText(padrao)
 
   def retranslate(self, lang_code: str):
+    self._lang_code = lang_code
     texts = languages.get(lang_code, languages["pt_BR"])
 
     self.lblHistory.setText(texts["menu_dashboard"])
@@ -257,6 +407,7 @@ class Sidebar(QtWidgets.QFrame):
     self.btnDashConfig.setText(texts["menu_settings"])
     self._default_ai_placeholder = texts["menu_placeholder"]
     self.inputAI.setPlaceholderText(self._default_ai_placeholder)
+    self.set_dashboard_info(self._dashboard_info_id)
 
   def toggle_menu(self):
     if self.is_fixed:

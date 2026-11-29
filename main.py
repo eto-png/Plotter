@@ -15,6 +15,10 @@ from view.components.titlebar import Titlebar
 from config.paths import IMAGES_DIR, FONTS_DIR, STYLE_PATH
 from controller.ai_filter_thread import AIFilterThread
 from model.services.ai_filter_interpreter import AIFilterInterpreter
+from model.services.dashboard_exporter import (
+    exportar_dashboard_jpg,
+    exportar_dashboard_pdf,
+)
 
 class Window(QtWidgets.QWidget):
     def __init__(self):
@@ -73,6 +77,8 @@ class Window(QtWidgets.QWidget):
         self.sidebar.animation_finished.connect(self.on_sidebar_finished)
         self.sidebar.change_page.connect(self.change_screen)
         self.sidebar.ai_prompt.connect(self.on_ai_prompt)
+        self.sidebar.dashboard_selected.connect(self.open_dashboard)
+        self.sidebar.export_requested.connect(self.exportar_dashboard)
 
         #Adiciona as paginas ao stack
         self.stack.addWidget(self.homePage)
@@ -157,6 +163,7 @@ class Window(QtWidgets.QWidget):
 
         if indice == 0:  #Home
             self.sidebar.set_mode("home")
+            self.sidebar.atualizar_dashboards(ativo_id=self.dashboardPage.nome_dashboard_atual)
             self.stack.setContentsMargins(0, 0, 0, 0)
             self.btnMenu.show()
             self.btnMenu.raise_()
@@ -164,6 +171,8 @@ class Window(QtWidgets.QWidget):
         elif indice == 3:  #Dashboard
             self.btnMenu.hide()
             self.sidebar.set_mode("dashboard")
+            self.sidebar.atualizar_dashboards(ativo_id=self.dashboardPage.nome_dashboard_atual)
+            self.sidebar.set_dashboard_info(self.dashboardPage.nome_dashboard_atual)
             self.sidebar.setGeometry(0, 44, 225, self.height() - 44)
             #Empurra o QStackedWidget 240px para a direita para a sidebar não cobrir o dashboard
             self.stack.setContentsMargins(225, 0, 0, 0)
@@ -323,6 +332,71 @@ class Window(QtWidgets.QWidget):
             self.sidebar.set_ai_feedback("llama-cpp-python não instalado.")
         else:
             self.sidebar.set_ai_feedback("Não entendi o filtro. Tente novamente.")
+
+    # -------------------------------------------------------------------------
+    # Sidebar: abrir dashboard salvo e exportar
+    # -------------------------------------------------------------------------
+
+    def open_dashboard(self, dashboard_id: str):
+        """Carrega um dashboard salvo a partir da lista da sidebar."""
+        try:
+            self.dashboardPage.carregar_dashboard(dashboard_id)
+            self.change_screen(3)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Erro ao abrir dashboard",
+                f"Não foi possível carregar o dashboard '{dashboard_id}':\n{exc}",
+            )
+
+    def exportar_dashboard(self, formato: str):
+        """Exporta o dashboard atualmente exibido para PDF ou JPG."""
+        if self.stack.currentIndex() != 3 or self.dashboardPage.controller is None:
+            QtWidgets.QMessageBox.information(
+                self,
+                "Exportar dashboard",
+                "Abra um dashboard antes de exportar.",
+            )
+            return
+
+        nome_base = self.dashboardPage.nome_dashboard_atual or "dashboard"
+        formato = formato.lower().strip()
+
+        if formato == "pdf":
+            filtro = "Arquivos PDF (*.pdf)"
+            sugestao = f"{nome_base}.pdf"
+        elif formato == "jpg":
+            filtro = "Imagens JPEG (*.jpg *.jpeg)"
+            sugestao = f"{nome_base}.jpg"
+        else:
+            return
+
+        caminho, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self,
+            "Salvar dashboard",
+            sugestao,
+            filtro,
+        )
+        if not caminho:
+            return
+
+        try:
+            if formato == "pdf":
+                arquivo_salvo = exportar_dashboard_pdf(self.dashboardPage, caminho)
+            else:
+                arquivo_salvo = exportar_dashboard_jpg(self.dashboardPage, caminho)
+
+            QtWidgets.QMessageBox.information(
+                self,
+                "Exportação concluída",
+                f"Dashboard exportado com sucesso em:\n{arquivo_salvo}",
+            )
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Erro na exportação",
+                f"Não foi possível exportar o dashboard:\n{exc}",
+            )
 
 if __name__ == "__main__":
     app = QtWidgets.QApplication([])

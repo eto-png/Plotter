@@ -18,6 +18,7 @@ class Dashboard(QtWidgets.QWidget):
         self.banco: BancoOperacoes | None = None
         self.controller: DashboardController | None = None
         self.layout_data: dict | None = None
+        self.nome_dashboard_atual: str | None = None
 
         layout_raiz = QtWidgets.QVBoxLayout(self)
         layout_raiz.setContentsMargins(0, 0, 0, 0)
@@ -71,6 +72,7 @@ class Dashboard(QtWidgets.QWidget):
                         sub_widget.deleteLater()
 
     def carregar_dashboard(self, nome_dashboard: str) -> dict:
+        self.nome_dashboard_atual = nome_dashboard
         perfil = self._ler_perfil_schema(nome_dashboard)
         self._limpar_grid()
 
