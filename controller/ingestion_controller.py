@@ -110,6 +110,7 @@ class IngestionController:
         # Etapa 0: Leitura e sanitização
         print("[Ingestion] Etapa 1/6: Lendo e sanitizando planilha...")
         df_bruto = GenericDataSanitizer.extract_from_file(caminho)
+        df_bruto = self.mapper.inferir_cabecalhos_sem_nome(df_bruto)
         df_sanitizado = GenericDataSanitizer.sanitize(df_bruto)
         self._notificar(on_progress, 0, 33, "Arquivo lido")
 

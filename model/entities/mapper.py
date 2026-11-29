@@ -75,11 +75,11 @@ class SchemaMapper:
         r"phone|mobile|email|e_mail|endereco|address|cep|zip_code|"
         r"cliente|comprador|consumidor|customer|buyer|"
         r"observacao|observacoes|obs|nota|notes|comentario|comment|"
-        r"data|date|dt|hora|hour|timestamp|"
+        r"data|date|dt|hora|hour|timestamp|dia_da_semana|weekday|day_of_week|"
         r"quantidade|qtd|qtde|quantity|valor|preco|price|amount|total|"
-        r"subtotal|custo|cost|desconto|discount|comissao|commission|"
+        r"subtotal|custo|cost|desconto|discount|lucro|profit|comissao|commission|"
         r"imposto|tax|taxa|parcelas|installments|pedido|order|"
-        r"frete|shipping)(?:_|$)",
+        r"frete|shipping|canal_de_venda|canal_venda|sales_channel)(?:_|$)",
         re.IGNORECASE,
     )
     PADRAO_ATRIBUTO_ITEM = re.compile(
@@ -148,6 +148,50 @@ class SchemaMapper:
             col: df[col].dropna().astype(str).unique()[:2].tolist() 
             for col in df.columns if not df[col].dropna().empty
         }
+
+    def inferir_cabecalhos_sem_nome(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Deixa a Llama revisar os papéis inferidos quando a planilha não tem cabeçalho."""
+        if not df.attrs.get("sem_cabecalho"):
+            return df
+        llm = self._get_llm()
+        if llm is None:
+            return df
+
+        amostras = self.extrair_amostras(df)
+        prompt = f"""<|im_start|>system
+Interprete uma tabela de vendas sem cabeçalho usando somente os valores e os nomes provisórios de coluna.
+Retorne JSON com cada coluna original como chave e o nome semântico mais adequado como valor.
+Use nomes em snake_case: id_venda, data_venda, dia_da_semana, vendedor, localidade,
+categoria, produto, quantidade, valor_unitario, desconto, valor_total, custo_total,
+lucro_liquido, forma_pagamento, canal_venda. Para especificações do item, use nomes
+descritivos como ano_modelo, cor, tamanho, memoria_ram. Não confunda custo total da linha
+com custo unitário; não classifique um campo numérico como forma de pagamento.
+Preserve a ordem e inclua todas as colunas. Retorne apenas JSON.
+<|im_end|>
+<|im_start|>user
+Colunas e amostras: {json.dumps(amostras, ensure_ascii=False)}
+<|im_end|>
+<|im_start|>assistant
+{{"""
+        try:
+            resposta = llm(prompt, max_tokens=512, temperature=0.0, stop=["<|im_end|>", "```"])
+            texto = "{" + resposta["choices"][0]["text"].strip()
+            if texto.startswith("{{"):
+                texto = texto[1:]
+            match = re.search(r"\{.*\}", texto, re.DOTALL)
+            sugestoes = json.loads(match.group(0) if match else texto + "}")
+            renomear = {
+                coluna: str(sugestoes[coluna]).strip().lower()
+                for coluna in df.columns
+                if isinstance(sugestoes.get(coluna), str)
+                and re.fullmatch(r"[a-z][a-z0-9_]*", sugestoes[coluna].strip().lower())
+            }
+            nomes = [renomear.get(coluna, coluna) for coluna in df.columns]
+            if len(nomes) == len(set(nomes)):
+                return df.rename(columns=renomear)
+        except (KeyError, TypeError, json.JSONDecodeError, IndexError):
+            pass
+        return df
 
     def mapear_entidades(self, df: pd.DataFrame) -> dict:
         llm = self._get_llm()
