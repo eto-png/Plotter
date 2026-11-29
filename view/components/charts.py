@@ -43,14 +43,24 @@ def _moeda_abreviada(valor: float) -> str:
         numero = f"{valor:,.2f}"
     return f"R$ {numero}".replace(",", "X").replace(".", ",").replace("X", ".")
 
+
+def _rotulo_numerico(valor: float, monetario: bool) -> str:
+    """Formata medidas monetárias com R$ e demais medidas como números."""
+    if monetario:
+        return _moeda_abreviada(valor)
+    numero = f"{valor:,.0f}" if float(valor).is_integer() else f"{valor:,.2f}"
+    return numero.replace(",", "X").replace(".", ",").replace("X", ".")
+
 class BaseGrafico(QWidget):
-    def __init__(self, parent=None, dados=None, titulo=""):
+    def __init__(self, parent=None, dados=None, titulo="", formatador=None):
         super().__init__(parent)
         self.settings = QSettings("TCC", "Plotter")
         self.tema = TemaEscuro() if str(self.settings.value("theme", "dark")).lower() == "dark" else TemaClaro()
         self.titulo = titulo
         self.fonte = "Poppins"
         self.dados = dados or []
+        self.formatador = formatador
+        self.monetario = formatador == "moeda"
         
         # Variável interna da animação (1.0 = Gráfico 100% desenhado)
         self._progress = 1.0  
@@ -134,9 +144,9 @@ class BaseGrafico(QWidget):
             return float(max_val)
 
 class LinhaDoTempo(BaseGrafico):
-    def __init__(self, parent=None, dados=None, titulo=None):
+    def __init__(self, parent=None, dados=None, titulo=None, formatador=None):
         #obrigatorio que os dados sejam uma coluna de data e outra de valor
-        super().__init__(parent, dados, titulo)
+        super().__init__(parent, dados, titulo, formatador)
 
         self.setMinimumSize(360, 220)
         self.resize(850,320)
@@ -193,7 +203,7 @@ class LinhaDoTempo(BaseGrafico):
             # 2. Escreve o valor numérico na margem esquerda (Eixo Y)
             painter.setFont(font_y_labels)
             painter.setPen(tema.TEXTO_SECUNDARIO)
-            rotulo_y = f"R$ {valor_nivel:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            rotulo_y = _rotulo_numerico(valor_nivel, self.monetario)
             box_rotulo_y = QRectF(4, y_linha - 10, margin_left - 14, 20)
             painter.setFont(_fonte_que_cabe(rotulo_y, font_y_labels, box_rotulo_y.width(), box_rotulo_y.height()))
             painter.drawText(
@@ -284,7 +294,7 @@ class LinhaDoTempo(BaseGrafico):
 
             # 3. Desenho do Valor Numérico
             painter.setPen(tema.TEXTO_PRINCIPAL)
-            val_str = f"R$ {val:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            val_str = _rotulo_numerico(val, self.monetario)
             largura_rotulo = min(140, max(70, step_x * 0.9))
             x_rotulo = max(4, min(x - largura_rotulo / 2, rect.width() - largura_rotulo - 4))
             valor_quebrado = val_str.replace(" ", "\n", 1)
@@ -312,8 +322,8 @@ class LinhaDoTempo(BaseGrafico):
 
 class BarrasH(BaseGrafico):
 
-    def __init__(self, parent=None, dados=None, titulo=None, max_h=0, max_w=0):
-        super().__init__(parent, dados, titulo)
+    def __init__(self, parent=None, dados=None, titulo=None, max_h=0, max_w=0, formatador=None):
+        super().__init__(parent, dados, titulo, formatador)
         self.setMinimumSize(320, 220)
         # self.resize(850, 320)
 
@@ -361,13 +371,7 @@ class BarrasH(BaseGrafico):
             painter.drawLine(x_linha, margin_top - 10, x_linha, y_baseline)
 
             painter.setPen(tema.TEXTO_SECUNDARIO)
-            if valor_nivel >= 1000:
-                val_str = _moeda_abreviada(valor_nivel)
-            else:
-                val_str = f"R$ {valor_nivel:,.0f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-            if valor_nivel == 0:
-                val_str = "0"
+            val_str = _rotulo_numerico(valor_nivel, self.monetario)
 
             box_rotulo_x = QRectF(x_linha - 30, y_baseline + 5, 60, 20)
             painter.setFont(_fonte_que_cabe(val_str, font_x_labels, box_rotulo_x.width(), box_rotulo_x.height()))
@@ -437,7 +441,7 @@ class BarrasH(BaseGrafico):
             #region Valor Numérico Dentro da Barra
             painter.setPen(QColor(255,255,255))
             
-            val_barra_str = _moeda_abreviada(val)
+            val_barra_str = _rotulo_numerico(val, self.monetario)
                 
             box_valor_barra = QRectF(margin_left, y, max(0, largura - 10), altura_barra)
             if QFontMetrics(font_valores_barra).horizontalAdvance(val_barra_str) > box_valor_barra.width():
@@ -454,8 +458,8 @@ class BarrasH(BaseGrafico):
         painter.end()
 
 class BarrasV(BaseGrafico):
-    def __init__(self, parent=None, dados=None, titulo=""):
-        super().__init__(parent, dados, titulo)
+    def __init__(self, parent=None, dados=None, titulo="", formatador=None):
+        super().__init__(parent, dados, titulo, formatador)
         self.setMinimumSize(260, 220)
 
     def paintEvent(self, event):
@@ -505,7 +509,7 @@ class BarrasV(BaseGrafico):
 
             # Rótulo de Valor
             painter.setPen(tema.TEXTO_SECUNDARIO)
-            val_y_str = f"R$ {valor_nivel:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            val_y_str = _rotulo_numerico(valor_nivel, self.monetario)
             box_rotulo_y = QRectF(4, y_linha - 10, margin_left - 16, 20)
             painter.setFont(_fonte_que_cabe(val_y_str, font_y_labels, box_rotulo_y.width(), box_rotulo_y.height()))
             painter.drawText(box_rotulo_y, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, val_y_str)
@@ -581,7 +585,7 @@ class BarrasV(BaseGrafico):
             painter.setPen(tema.TEXTO_PRINCIPAL)
             
             # Abrevia valores altos para caber esteticamente sobre a barra vertical
-            val_barra_str = _moeda_abreviada(val)
+            val_barra_str = _rotulo_numerico(val, self.monetario)
                 
             # Caixa de texto logo acima da barra (y_topo - 25)
             box_valor_barra = QRectF(x - 15, y_topo - 25, largura_barra + 30, 22)
@@ -592,8 +596,8 @@ class BarrasV(BaseGrafico):
         painter.end()
 
 class CardKPI(BaseGrafico):
-    def __init__(self, parent=None, dados=None, titulo=None, texto_kpi=""):
-        super().__init__(parent, dados, titulo)
+    def __init__(self, parent=None, dados=None, titulo=None, texto_kpi="", formatador=None):
+        super().__init__(parent, dados, titulo, formatador)
         self.texto_kpi = texto_kpi
         self.setMinimumSize(200, 120)
         self.resize(250, 120)
@@ -654,8 +658,8 @@ class CardKPI(BaseGrafico):
 
 class Pizza(BaseGrafico):
 
-    def __init__(self, parent=None, dados=None, titulo=None):
-        super().__init__(parent, dados, titulo)
+    def __init__(self, parent=None, dados=None, titulo=None, formatador=None):
+        super().__init__(parent, dados, titulo, formatador)
         # Um pouco mais largo que os KPIs para acomodar a pizza à esquerda e a legenda à direita
         self.setMinimumSize(280, 220)
         self.resize(500, 320)

@@ -130,7 +130,11 @@ class DashboardBuilder:
             if classe_widget is None:
                 raise ValueError(f"Tipo de widget desconhecido: '{tipo}'")
 
-            widget = classe_widget(parent=parent_view, titulo=widget_def.get("titulo", ""))
+            widget = classe_widget(
+                parent=parent_view,
+                titulo=widget_def.get("titulo", ""),
+                formatador=widget_def.get("formatador"),
+            )
 
             q_def = widget_def["query"]
             qb = QueryBuilder(
