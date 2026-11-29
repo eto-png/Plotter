@@ -112,6 +112,11 @@ class SchemaMapper:
         mapeamento = {}
         for coluna in colunas:
             nome = str(coluna).strip()
+            destino_existente = (mapeamento_existente or {}).get(nome)
+            if destino_existente in cls.DESTINOS_MAPEAMENTO:
+                mapeamento[nome] = destino_existente
+                continue
+
             if cls.PADRAO_FORA_ITEM.search(nome):
                 mapeamento[nome] = None
                 continue
@@ -128,13 +133,10 @@ class SchemaMapper:
                 mapeamento[nome] = destino
             elif cls.PADRAO_ATRIBUTO_ITEM.fullmatch(nome):
                 mapeamento[nome] = "atributo"
-            elif (
-                mapeamento_existente
-                and mapeamento_existente.get(nome) in cls.DESTINOS_MAPEAMENTO
-            ):
-                mapeamento[nome] = mapeamento_existente[nome]
             else:
-                mapeamento[nome] = "atributo"
+                # Cabeçalho desconhecido não prova que o campo descreva o produto.
+                # A Llama pode classificá-lo usando amostras; o fallback não deve inventar.
+                mapeamento[nome] = None
         return mapeamento
 
     def _get_llm(self) -> Llama | None:
@@ -144,54 +146,22 @@ class SchemaMapper:
 
     def extrair_amostras(self, df: pd.DataFrame) -> dict:
         """Extrai os cabeçalhos e até 2 valores de exemplo para contexto."""
+        colunas = self._nomes_colunas_unicos(df.columns)
         return {
-            col: df[col].dropna().astype(str).unique()[:2].tolist() 
-            for col in df.columns if not df[col].dropna().empty
+            col: df.iloc[:, indice].dropna().astype(str).unique()[:2].tolist()
+            for indice, col in enumerate(colunas)
+            if not df.iloc[:, indice].dropna().empty
         }
 
-    def inferir_cabecalhos_sem_nome(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Deixa a Llama revisar os papéis inferidos quando a planilha não tem cabeçalho."""
-        if not df.attrs.get("sem_cabecalho"):
-            return df
-        llm = self._get_llm()
-        if llm is None:
-            return df
-
-        amostras = self.extrair_amostras(df)
-        prompt = f"""<|im_start|>system
-Interprete uma tabela de vendas sem cabeçalho usando somente os valores e os nomes provisórios de coluna.
-Retorne JSON com cada coluna original como chave e o nome semântico mais adequado como valor.
-Use nomes em snake_case: id_venda, data_venda, dia_da_semana, vendedor, localidade,
-categoria, produto, quantidade, valor_unitario, desconto, valor_total, custo_total,
-lucro_liquido, forma_pagamento, canal_venda. Para especificações do item, use nomes
-descritivos como ano_modelo, cor, tamanho, memoria_ram. Não confunda custo total da linha
-com custo unitário; não classifique um campo numérico como forma de pagamento.
-Preserve a ordem e inclua todas as colunas. Retorne apenas JSON.
-<|im_end|>
-<|im_start|>user
-Colunas e amostras: {json.dumps(amostras, ensure_ascii=False)}
-<|im_end|>
-<|im_start|>assistant
-{{"""
-        try:
-            resposta = llm(prompt, max_tokens=512, temperature=0.0, stop=["<|im_end|>", "```"])
-            texto = "{" + resposta["choices"][0]["text"].strip()
-            if texto.startswith("{{"):
-                texto = texto[1:]
-            match = re.search(r"\{.*\}", texto, re.DOTALL)
-            sugestoes = json.loads(match.group(0) if match else texto + "}")
-            renomear = {
-                coluna: str(sugestoes[coluna]).strip().lower()
-                for coluna in df.columns
-                if isinstance(sugestoes.get(coluna), str)
-                and re.fullmatch(r"[a-z][a-z0-9_]*", sugestoes[coluna].strip().lower())
-            }
-            nomes = [renomear.get(coluna, coluna) for coluna in df.columns]
-            if len(nomes) == len(set(nomes)):
-                return df.rename(columns=renomear)
-        except (KeyError, TypeError, json.JSONDecodeError, IndexError):
-            pass
-        return df
+    @staticmethod
+    def _nomes_colunas_unicos(colunas) -> list[str]:
+        contagens: dict[str, int] = {}
+        nomes = []
+        for coluna in colunas:
+            base = str(coluna)
+            contagens[base] = contagens.get(base, 0) + 1
+            nomes.append(base if contagens[base] == 1 else f"{base}_{contagens[base]}")
+        return nomes
 
     def mapear_entidades(self, df: pd.DataFrame) -> dict:
         llm = self._get_llm()
@@ -244,14 +214,13 @@ COLUNAS DA PLANILHA (Nome -> Amostras):
         try:
             mapeamento_bruto = json.loads(raw_text)
             
-            # Aceita apenas destinos conhecidos antes de aplicar os fallbacks.
+            # A saída semântica da Llama prevalece; aliases conhecidos só completam
+            # campos que ela omitiu ou não conseguiu classificar.
             mapeamento_limpo = {}
             for col_planilha in df.columns:
                 destino = mapeamento_bruto.get(col_planilha)
                 if destino in self.valid_targets:
                     mapeamento_limpo[col_planilha] = destino
-                else:
-                    mapeamento_limpo[col_planilha] = None
 
             mapeamento_limpo = self._mapear_colunas_conhecidas(
                 df.columns,
