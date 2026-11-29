@@ -11,6 +11,7 @@ class Sidebar(QtWidgets.QFrame):
   ai_prompt = QtCore.Signal(str)
   dashboard_selected = QtCore.Signal(str)
   export_requested = QtCore.Signal(str)
+  view_data_requested = QtCore.Signal()
 
   def __init__(self, parent=None):
     super().__init__(parent)
@@ -116,10 +117,11 @@ class Sidebar(QtWidgets.QFrame):
 
     #Categoria "Dados desse Dashboard"
     data_title, self.lblData = self.create_title("data")
-    self.lblDataInfo = QtWidgets.QLabel()
-    self.lblDataInfo.setObjectName("lblDataInfo")
-    self.lblDataInfo.setWordWrap(True)
-    self.lblDataInfo.setStyleSheet("font-size: 11px; color: #9aa0a6; padding: 2px 6px 6px 6px;")
+    self.btnViewData = QtWidgets.QPushButton("Nenhuma planilha")
+    self.btnViewData.setObjectName("btnDashItem")
+    self.btnViewData.setCursor(QtCore.Qt.PointingHandCursor)
+    self.btnViewData.setEnabled(False)
+    self.btnViewData.clicked.connect(self.view_data_requested.emit)
 
     #Categoria "Exportar"
     export_title, self.lblExport = self.create_title("export")
@@ -172,7 +174,7 @@ class Sidebar(QtWidgets.QFrame):
     layout.addWidget(self.scroll)
     layout.addWidget(self.create_divider())
     layout.addLayout(data_title)
-    layout.addWidget(self.lblDataInfo)
+    layout.addWidget(self.btnViewData)
     layout.addWidget(self.create_divider())
     layout.addLayout(export_title)
     layout.addWidget(self.btnPDF)
@@ -288,18 +290,18 @@ class Sidebar(QtWidgets.QFrame):
     self._popular_lista_dashboards(self.home_dash_list, dashboards, ativo_id=ativo_id)
 
   def set_dashboard_info(self, nome_dashboard: str | None) -> None:
-    """Atualiza nome, perfil de negócio e arquivo original do dashboard."""
+    """Atualiza o botão da seção 'Dados desse Dashboard' com a planilha ativa."""
     texts = languages.get(self._lang_code, languages["pt_BR"])
     if not nome_dashboard:
       self._dashboard_info_id = None
-      self.lblDataInfo.setText(texts["dashboard_info_empty"])
-      self.lblDataInfo.setToolTip("")
+      self.btnViewData.setText(texts["dashboard_info_empty"])
+      self.btnViewData.setToolTip("")
+      self.btnViewData.setEnabled(False)
       return
 
     self._dashboard_info_id = nome_dashboard
     arquivo_original = ""
     nome_exibicao = nome_dashboard
-    perfil_id = ""
 
     schema_path = SCHEMA_DIR / f"{nome_dashboard}_schema.json"
     if schema_path.exists():
@@ -313,31 +315,19 @@ class Sidebar(QtWidgets.QFrame):
               meta = {}
             arquivo = meta.get("arquivo_original")
             exibicao = meta.get("nome_exibicao")
-            perfil = dados.get("perfil_dashboard")
             arquivo_original = arquivo if isinstance(arquivo, str) else ""
             nome_exibicao = exibicao if isinstance(exibicao, str) and exibicao else nome_dashboard
-            perfil_id = perfil if isinstance(perfil, str) else ""
       except (OSError, json.JSONDecodeError):
         pass
 
-    nome_perfil = perfil_id or texts["dashboard_info_unknown"]
-    if perfil_id and Path(perfil_id).name == perfil_id:
-      perfil_path = DASHBOARD_MODELS_DIR / f"{perfil_id}.json"
-      try:
-        conteudo_perfil = perfil_path.read_text(encoding="utf-8")
-        dados_perfil = json.loads(conteudo_perfil)
-        if isinstance(dados_perfil, dict):
-          nome_perfil = dados_perfil.get("nome") or nome_perfil
-      except (OSError, json.JSONDecodeError):
-        pass
-
-    nome_arquivo = Path(arquivo_original).name if arquivo_original else texts["dashboard_info_unknown"]
-    self.lblDataInfo.setText(
-      f"{texts['dashboard_info_name']}: {nome_exibicao}\n"
-      f"{texts['dashboard_info_profile']}: {nome_perfil}\n"
-      f"{texts['dashboard_info_file']}: {nome_arquivo}"
-    )
-    self.lblDataInfo.setToolTip(arquivo_original)
+    if arquivo_original:
+      nome_arquivo = Path(arquivo_original).name
+      self.btnViewData.setText(nome_arquivo)
+      self.btnViewData.setToolTip(arquivo_original)
+    else:
+      self.btnViewData.setText(nome_exibicao)
+      self.btnViewData.setToolTip("")
+    self.btnViewData.setEnabled(True)
 
   def set_mode(self, mode: str):
     self.setProperty("mode", mode)

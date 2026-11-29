@@ -23,6 +23,7 @@ from model.services.dashboard_exporter import (
     exportar_dashboard_jpg,
     exportar_dashboard_pdf,
 )
+from view.components.sheet_viewer import SheetViewerDialog, carregar_dados_planilha
 
 class Window(QtWidgets.QWidget):
     def __init__(self):
@@ -83,6 +84,7 @@ class Window(QtWidgets.QWidget):
         self.sidebar.ai_prompt.connect(self.on_ai_prompt)
         self.sidebar.dashboard_selected.connect(self.open_dashboard)
         self.sidebar.export_requested.connect(self.exportar_dashboard)
+        self.sidebar.view_data_requested.connect(self.abrir_planilha_dashboard)
 
         #Adiciona as paginas ao stack
         self.stack.addWidget(self.homePage)
@@ -417,6 +419,28 @@ class Window(QtWidgets.QWidget):
                 self,
                 "Erro na exportação",
                 f"Não foi possível exportar o dashboard:\n{exc}",
+            )
+
+    def abrir_planilha_dashboard(self):
+        """Abre a planilha do dashboard ativo em uma tabela somente leitura."""
+        nome_dashboard = self.dashboardPage.nome_dashboard_atual
+        if not nome_dashboard:
+            QtWidgets.QMessageBox.information(
+                self,
+                "Dados do dashboard",
+                "Nenhum dashboard carregado no momento.",
+            )
+            return
+
+        try:
+            titulo, abas = carregar_dados_planilha(nome_dashboard)
+            dialog = SheetViewerDialog(titulo, abas, parent=self)
+            dialog.exec()
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Erro ao abrir planilha",
+                f"Não foi possível carregar os dados da planilha:\n{exc}",
             )
 
 if __name__ == "__main__":
