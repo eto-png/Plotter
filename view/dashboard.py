@@ -40,9 +40,11 @@ class Dashboard(QtWidgets.QWidget):
         # lateral fica reservada para filtros e KPIs.
         for coluna in range(12):
             self.grid_layout.setColumnStretch(coluna, 1)
+            
+        self.grid_layout.setRowStretch(1, 1)
+        self.grid_layout.setRowStretch(2, 1)
         # A altura que sobrar na janela aumenta os gráficos inferiores,
         # sem criar espaços entre o cabeçalho e o gráfico principal.
-        self.grid_layout.setRowStretch(2, 1)
 
         self.scroll_area.setWidget(self.container)
         layout_raiz.addWidget(self.scroll_area)
@@ -137,7 +139,6 @@ class Dashboard(QtWidgets.QWidget):
         )
         if principal is not None:
             principal.setMinimumSize(0, 250)
-            principal.setMaximumHeight(250)
             self.grid_layout.addWidget(principal, 1, 0, 1, 8)
             graficos.remove(principal)
 
@@ -146,17 +147,15 @@ class Dashboard(QtWidgets.QWidget):
             layout_kpis = QtWidgets.QVBoxLayout(coluna_kpis)
             layout_kpis.setContentsMargins(0, 0, 0, 0)
             layout_kpis.setSpacing(10)
-            altura_kpi = max(68, (250 - (len(kpis) - 1) * 10) // len(kpis))
             for widget in kpis:
                 widget.setMinimumSize(0, 0)
-                widget.setFixedHeight(altura_kpi)
                 layout_kpis.addWidget(widget, 1)
             self.grid_layout.addWidget(coluna_kpis, 1, 8, 1, 4)
 
         if graficos:
             qtd_graficos = len(graficos)
             for indice, widget in enumerate(graficos):
-                widget.setMinimumSize(0, 320)
+                widget.setMinimumSize(0, 280)
                 coluna = indice * 12 // qtd_graficos
                 proxima_coluna = (indice + 1) * 12 // qtd_graficos
                 self.grid_layout.addWidget(widget, 2, coluna, 1, proxima_coluna - coluna)
