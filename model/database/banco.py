@@ -1,3 +1,4 @@
+import math
 import sqlite3
 
 from config.paths import DASHBOARDS_DIR
@@ -149,6 +150,11 @@ class BancoOperacoes(Banco):
     def _executar_insert(self, sql: str, parametros: tuple):
         if not self.connection:
             self.conectar()
+
+        # Pandas entrega numpy.int64/numpy.float64. O sqlite3 pode gravar
+        # esses objetos como BLOB em vez de números, quebrando as somas dos
+        # dashboards. Convertemos para tipos nativos antes do INSERT.
+        parametros = tuple(self._normalizar_parametro(valor) for valor in parametros)
             
         try:
             cursor = self.connection.cursor()
@@ -159,6 +165,14 @@ class BancoOperacoes(Banco):
             print(f"Erro ao inserir dados: {e}")
             self.connection.rollback()
             return None
+
+    @staticmethod
+    def _normalizar_parametro(valor):
+        if hasattr(valor, "item"):
+            valor = valor.item()
+        if isinstance(valor, float) and math.isnan(valor):
+            return None
+        return valor
 
     def executar_select(self, sql: str, parametros: list | tuple = None):
         try:
