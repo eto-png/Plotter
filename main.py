@@ -20,6 +20,7 @@ from view.components.titlebar import Titlebar
 from config.paths import ICON_PATH, IMAGES_DIR, FONTS_DIR, STYLE_PATH
 from controller.ai_filter_thread import AIFilterThread
 from model.services.ai_filter_interpreter import AIFilterInterpreter
+from model.services.utilities import formatar_moeda
 from model.services.dashboard_exporter import (
     exportar_dashboard_jpg,
     exportar_dashboard_pdf,
@@ -117,6 +118,7 @@ class Window(QtWidgets.QWidget):
         #Recebe o sinal do arquivo "settings" e conecta à função de mundaça de tema
         self.settingsPage.theme_changed.connect(self.apply_theme)
         self.settingsPage.decimal_separator_changed.connect(self.apply_decimal_separator)
+        self.settingsPage.currency_changed.connect(self.apply_currency)
         #Recebe o sinal do "settings" e conecta à função de mudar idioma
         self.settingsPage.language_changed.connect(self.on_language_change)
         #Recebe o sinal do "settings" para mudar a tela de volta à home
@@ -133,6 +135,7 @@ class Window(QtWidgets.QWidget):
 
         saved_theme = self.settings.value("theme", "dark")
         self.apply_decimal_separator(str(self.settings.value("decimal_separator", "comma")))
+        self.apply_currency(str(self.settings.value("currency", "BRL")))
         self.apply_theme(saved_theme)
         self.load_initial_language()
 
@@ -262,6 +265,18 @@ class Window(QtWidgets.QWidget):
         separator = "point" if separator == "point" else "comma"
         self.settings.setValue("decimal_separator", separator)
         self.settingsPage.sync_decimal_separator_buttons(separator)
+
+        controller = self.dashboardPage.controller
+        if controller is not None:
+            controller.atualizar_por_filtros()
+
+    def apply_currency(self, currency: str):
+        """Persiste a moeda global e atualiza os valores monetários exibidos."""
+        currency = currency.upper()
+        if currency not in {"BRL", "USD", "EUR"}:
+            currency = "BRL"
+        self.settings.setValue("currency", currency)
+        self.settingsPage.sync_currency_selection(currency)
 
         controller = self.dashboardPage.controller
         if controller is not None:
@@ -420,12 +435,7 @@ class Window(QtWidgets.QWidget):
                             ">": "acima de",
                             ">=": "a partir de",
                         }.get(operador, operador)
-                        valor_formatado = (
-                            f"R$ {float(valor):,.2f}"
-                            .replace(",", "X")
-                            .replace(".", ",")
-                            .replace("X", ".")
-                        )
+                        valor_formatado = formatar_moeda(float(valor))
                         partes.append(f"Valor de venda {operador_texto} {valor_formatado}")
                     else:
                         partes.append("Filtro de valor de venda removido")

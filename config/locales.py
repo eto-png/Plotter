@@ -48,11 +48,10 @@ languages = {
     "language_ptbr": "Português (Brasil)",
     "language_en": "Inglês (US)",
 
-    "date_title": "DATA",
-    "date_txt": "Formato de data",
-    "data_op1": "DD/MM/AAAA",
-    "data_op2": "MM/DD/AAAA",
-    "data_op3": "DD-MM-AAAA",
+    "currency_title": "MOEDA",
+    "currency_txt": "Símbolo monetário exibido",
+    "scale_thousand": "mil",
+    "scale_million": "mi",
 
     "summary_title": "RESUMO",
     "summary_txt": "Gerar resumo textual",
@@ -183,11 +182,10 @@ languages = {
       "language_ptbr": "Portuguese (Brazil)",
       "language_en": "English (US)",
   
-      "date_title": "DATE",
-      "date_txt": "Date format",
-      "data_op1": "DD/MM/YYYY",
-      "data_op2": "MM/DD/YYYY",
-      "data_op3": "DD-MM-YYYY",
+      "currency_title": "CURRENCY",
+      "currency_txt": "Displayed currency symbol",
+      "scale_thousand": "K",
+      "scale_million": "M",
   
       "summary_title": "SUMMARY",
       "summary_txt": "Generate text summary",

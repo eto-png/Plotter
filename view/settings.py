@@ -11,6 +11,7 @@ class Settings(QtWidgets.QWidget):
     theme_changed = QtCore.Signal(str)
     language_changed = QtCore.Signal(str)
     decimal_separator_changed = QtCore.Signal(str)
+    currency_changed = QtCore.Signal(str)
     back = QtCore.Signal()
 
     def __init__(self):
@@ -128,16 +129,17 @@ class Settings(QtWidgets.QWidget):
         row2.addWidget(card_linguagem) #Adiciona o card na linha 2
 
 
-        #Criação do card "Data"
-        card_data, layout_data = self.new_card(f"{IMAGES_DIR}/calendar.svg", "date_title", "date_txt")
-        
-        self.combo_data = QtWidgets.QComboBox()
-        self.combo_data.setFixedHeight(38)
-        self.combo_data.addItems(["DD/MM/AAAA", "MM/DD/AAAA", "DD-MM-AAAA"])
-        self.combo_data.setCurrentText("DD/MM/AAAA")
-        
-        layout_data.addWidget(self.combo_data)
-        row2.addWidget(card_data) #Adiciona o card na linha 2
+        #Criação do card de moeda
+        card_currency, layout_currency = self.new_card(
+            f"{IMAGES_DIR}/currency.svg", "currency_title", "currency_txt"
+        )
+        self.combo_currency = QtWidgets.QComboBox()
+        self.combo_currency.setFixedHeight(38)
+        for label, code in (("BRL (R$)", "BRL"), ("USD (US$)", "USD"), ("EUR (€)", "EUR")):
+            self.combo_currency.addItem(label, code)
+        self.combo_currency.currentIndexChanged.connect(self._currency_combo_changed)
+        layout_currency.addWidget(self.combo_currency)
+        row2.addWidget(card_currency)
 
 
         self.btnBack = QtWidgets.QPushButton()
@@ -155,7 +157,7 @@ class Settings(QtWidgets.QWidget):
         layout_settings.addWidget(settings_container)
         layout_settings.addStretch()
 
-        buttons = [self.btnDark, self.btnLight, self.btnSystem, self.combo_language, self.combo_data, self.btnComma, self.btnPoint, self.btnBack]
+        buttons = [self.btnDark, self.btnLight, self.btnSystem, self.combo_language, self.combo_currency, self.btnComma, self.btnPoint, self.btnBack]
         for btn in buttons:
             btn.setCursor(QtCore.Qt.PointingHandCursor)
 
@@ -222,10 +224,23 @@ class Settings(QtWidgets.QWidget):
         self.btnComma.blockSignals(False)
         self.btnPoint.blockSignals(False)
 
+    def sync_currency_selection(self, currency: str):
+        indice = self.combo_currency.findData(currency)
+        if indice < 0:
+            indice = self.combo_currency.findData("BRL")
+        self.combo_currency.blockSignals(True)
+        self.combo_currency.setCurrentIndex(indice)
+        self.combo_currency.blockSignals(False)
+
     #Função que emite o sinal do combo_language para a main
     def _language_combo_changed(self, text: str):
         lang_code = self.lang_map.get(text, "pt_BR")
         self.language_changed.emit(lang_code)
+
+    def _currency_combo_changed(self, index: int):
+        currency = self.combo_currency.itemData(index)
+        if currency:
+            self.currency_changed.emit(str(currency))
 
     #Função para fazer a mudança dos textos de acordo com o idioma escolhido
     def retranslate(self, lang_code: str):
@@ -253,10 +268,6 @@ class Settings(QtWidgets.QWidget):
         self.combo_language.setItemText(0, texts["language_ptbr"])
         self.combo_language.setItemText(1, texts["language_en"])
         self.combo_language.blockSignals(False)
-
-        self.combo_data.setItemText(0, texts["data_op1"])
-        self.combo_data.setItemText(1, texts["data_op2"])
-        self.combo_data.setItemText(2, texts["data_op3"])
 
         self.btnComma.setText(texts["btn_comma"])
         self.btnPoint.setText(texts["btn_point"])

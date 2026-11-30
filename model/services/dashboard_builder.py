@@ -6,7 +6,7 @@ from config.paths import DASHBOARD_MODELS_DIR
 from controller.dashboard_controller import DashboardController
 from model.database.banco import BancoOperacoes
 from model.services.query_builder import QueryBuilder
-from model.services.utilities import formatar_coluna_mes, formatar_moeda_brl, formatar_numero
+from model.services.utilities import formatar_coluna_mes, formatar_moeda, formatar_numero
 from view.components.charts import BarrasH, BarrasV, CardFiltro, CardKPI, LinhaDoTempo, Pizza
 
 
@@ -197,7 +197,7 @@ class DashboardBuilder:
     @staticmethod
     def _resolver_formatador(nome_formatador: str | None) -> Callable | None:
         if nome_formatador == "moeda":
-            return formatar_moeda_brl
+            return formatar_moeda
         if nome_formatador == "inteiro":
             return lambda v: formatar_numero(int(round(float(v or 0))))
         if nome_formatador == "percentual":

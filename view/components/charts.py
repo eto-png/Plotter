@@ -10,7 +10,7 @@ from view.components.interactives import DropdownMenu
 
 
 from config.paths import FONTS_DIR
-from model.services.utilities import formatar_numero
+from model.services.utilities import formatar_numero, obter_simbolo_moeda
 
 
 def _escala_fonte(widget: QWidget) -> float:
@@ -62,20 +62,21 @@ def _quebrar_rotulo_em_duas_linhas(texto: str, fonte: QFont, largura: float) -> 
     return [linha_1, linha_2]
 
 
-def _moeda_abreviada(valor: float) -> str:
+def _moeda_abreviada(valor: float, lang_code: str) -> str:
+    textos = languages.get(lang_code, languages["pt_BR"])
     if abs(valor) >= 1_000_000:
-        numero = f"{formatar_numero(valor / 1_000_000, casas_decimais=2)} mi"
+        numero = f"{formatar_numero(valor / 1_000_000, casas_decimais=2)} {textos['scale_million']}"
     elif abs(valor) >= 1_000:
-        numero = f"{formatar_numero(valor / 1_000, casas_decimais=1)} mil"
+        numero = f"{formatar_numero(valor / 1_000, casas_decimais=1)} {textos['scale_thousand']}"
     else:
         numero = formatar_numero(valor, casas_decimais=2)
-    return f"R$ {numero}"
+    return f"{obter_simbolo_moeda()} {numero}"
 
 
-def _rotulo_numerico(valor: float, monetario: bool) -> str:
-    """Formata medidas monetárias com R$ e demais medidas como números."""
+def _rotulo_numerico(valor: float, monetario: bool, lang_code: str = "pt_BR") -> str:
+    """Formata medidas monetárias com a moeda configurada e demais como números."""
     if monetario:
-        return _moeda_abreviada(valor)
+        return _moeda_abreviada(valor, lang_code)
     casas_decimais = 0 if float(valor).is_integer() else 2
     return formatar_numero(valor, casas_decimais=casas_decimais)
 
@@ -243,7 +244,7 @@ class LinhaDoTempo(BaseGrafico):
             # 2. Escreve o valor numérico na margem esquerda (Eixo Y)
             painter.setFont(font_y_labels)
             painter.setPen(tema.TEXTO_SECUNDARIO)
-            rotulo_y = _rotulo_numerico(valor_nivel, self.monetario)
+            rotulo_y = _rotulo_numerico(valor_nivel, self.monetario, self.lang_code)
             box_rotulo_y = QRectF(4, y_linha - 10, margin_left - 14, 20)
             caixas_eixo_y.append(box_rotulo_y)
             painter.setFont(_fonte_que_cabe(rotulo_y, font_y_labels, box_rotulo_y.width(), box_rotulo_y.height()))
@@ -388,7 +389,7 @@ class LinhaDoTempo(BaseGrafico):
         caixas_ocupadas = list(caixas_eixo_y)
         for i, (x, y, _, val) in enumerate(points):
             proximo_mais_alto = (i < len(points) - 1) and (points[i + 1][3] > val)
-            val_str = _rotulo_numerico(val, self.monetario)
+            val_str = _rotulo_numerico(val, self.monetario, self.lang_code)
             largura_rotulo = min(120, max(64, step_x * 0.9))
             valor_quebrado = val_str.replace(" ", "\n", 1)
             largura_valor = QFontMetrics(font_values).horizontalAdvance(val_str)
@@ -519,7 +520,7 @@ class BarrasH(BaseGrafico):
             painter.drawLine(x_linha, margin_top - 10, x_linha, y_baseline)
 
             painter.setPen(tema.TEXTO_SECUNDARIO)
-            val_str = _rotulo_numerico(valor_nivel, self.monetario)
+            val_str = _rotulo_numerico(valor_nivel, self.monetario, self.lang_code)
 
             box_rotulo_x = QRectF(x_linha - 30, y_baseline + 5, 60, 20)
             painter.setFont(_fonte_que_cabe(val_str, font_x_labels, box_rotulo_x.width(), box_rotulo_x.height()))
@@ -589,7 +590,7 @@ class BarrasH(BaseGrafico):
             #region Valor Numérico Dentro da Barra
             painter.setPen(QColor(255,255,255))
             
-            val_barra_str = _rotulo_numerico(val, self.monetario)
+            val_barra_str = _rotulo_numerico(val, self.monetario, self.lang_code)
                 
             box_valor_barra = QRectF(margin_left, y, max(0, largura - 10), altura_barra)
             if QFontMetrics(font_valores_barra).horizontalAdvance(val_barra_str) > box_valor_barra.width():
@@ -657,7 +658,7 @@ class BarrasV(BaseGrafico):
 
             # Rótulo de Valor
             painter.setPen(tema.TEXTO_SECUNDARIO)
-            val_y_str = _rotulo_numerico(valor_nivel, self.monetario)
+            val_y_str = _rotulo_numerico(valor_nivel, self.monetario, self.lang_code)
             box_rotulo_y = QRectF(4, y_linha - 10, margin_left - 16, 20)
             painter.setFont(_fonte_que_cabe(val_y_str, font_y_labels, box_rotulo_y.width(), box_rotulo_y.height()))
             painter.drawText(box_rotulo_y, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, val_y_str)
@@ -733,7 +734,7 @@ class BarrasV(BaseGrafico):
             painter.setPen(tema.TEXTO_PRINCIPAL)
             
             # Abrevia valores altos para caber esteticamente sobre a barra vertical
-            val_barra_str = _rotulo_numerico(val, self.monetario)
+            val_barra_str = _rotulo_numerico(val, self.monetario, self.lang_code)
                 
             # Caixa de texto logo acima da barra (y_topo - 25)
             box_valor_barra = QRectF(x - 15, y_topo - 25, largura_barra + 30, 22)

@@ -51,8 +51,8 @@ QLabel#cardIcon_language_title {
   qproperty-pixmap: url("assets/images/dark/translate.svg")
 }
 
-QLabel#cardIcon_date_title {
-  qproperty-pixmap: url("assets/images/dark/calendar.svg")
+QLabel#cardIcon_currency_title {
+  qproperty-pixmap: url("assets/images/dark/currency.svg")
 }
 
 QLabel#cardIcon_summary_title {

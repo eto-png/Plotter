@@ -57,6 +57,16 @@ def obter_separador_decimal() -> str:
     return "point" if str(separador) == "point" else "comma"
 
 
+def obter_moeda() -> str:
+    """Retorna a moeda global escolhida nas configurações."""
+    moeda = str(QSettings("TCC", "Plotter").value("currency", "BRL")).upper()
+    return moeda if moeda in {"BRL", "USD", "EUR"} else "BRL"
+
+
+def obter_simbolo_moeda() -> str:
+    return {"BRL": "R$", "USD": "US$", "EUR": "€"}[obter_moeda()]
+
+
 def formatar_numero(
     valor: float | int | None,
     casas_decimais: int = 0,
@@ -72,6 +82,6 @@ def formatar_numero(
     return texto
 
 
-def formatar_moeda_brl(valor: float | int | None) -> str:
-    """Converte um valor em moeda usando os separadores definidos pelo usuário."""
-    return f"R$ {formatar_numero(valor, casas_decimais=2)}"
+def formatar_moeda(valor: float | int | None) -> str:
+    """Aplica o símbolo escolhido sem converter o valor numérico."""
+    return f"{obter_simbolo_moeda()} {formatar_numero(valor, casas_decimais=2)}"
