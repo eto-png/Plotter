@@ -10,7 +10,7 @@
     },
     {
       "chave": "categoria",
-      "titulo": "Atributos / Marca",
+      "titulo": "Atributo",
       "requer_tabela": "categoria"
     },
     {
@@ -163,7 +163,7 @@
     {
       "id": "grafico_atributos",
       "tipo": "Pizza",
-      "titulo": "Mix por Atributo / Marca",
+      "titulo": "Mix por Atributo",
       "grid": {
         "row": 3,
         "col": 2,

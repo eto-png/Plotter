@@ -15,7 +15,7 @@
     },
     {
       "chave": "categoria",
-      "titulo": "Marca / Categoria",
+      "titulo": "Categoria",
       "requer_tabela": "categoria"
     },
     {
@@ -121,7 +121,7 @@
     {
       "id": "grafico_marcas_categorias",
       "tipo": "BarrasH",
-      "titulo": "Faturamento por Marca / Categoria",
+      "titulo": "Faturamento por Categoria",
       "grid": {
         "row": 3,
         "col": 0,
