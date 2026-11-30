@@ -10,6 +10,7 @@ from view.components.interactives import DropdownMenu
 
 
 from config.paths import FONTS_DIR
+from model.services.utilities import formatar_numero
 
 
 def _escala_fonte(widget: QWidget) -> float:
@@ -63,20 +64,20 @@ def _quebrar_rotulo_em_duas_linhas(texto: str, fonte: QFont, largura: float) -> 
 
 def _moeda_abreviada(valor: float) -> str:
     if abs(valor) >= 1_000_000:
-        numero = f"{valor / 1_000_000:,.2f} mi"
+        numero = f"{formatar_numero(valor / 1_000_000, casas_decimais=2)} mi"
     elif abs(valor) >= 1_000:
-        numero = f"{valor / 1_000:,.1f} mil"
+        numero = f"{formatar_numero(valor / 1_000, casas_decimais=1)} mil"
     else:
-        numero = f"{valor:,.2f}"
-    return f"R$ {numero}".replace(",", "X").replace(".", ",").replace("X", ".")
+        numero = formatar_numero(valor, casas_decimais=2)
+    return f"R$ {numero}"
 
 
 def _rotulo_numerico(valor: float, monetario: bool) -> str:
     """Formata medidas monetárias com R$ e demais medidas como números."""
     if monetario:
         return _moeda_abreviada(valor)
-    numero = f"{valor:,.0f}" if float(valor).is_integer() else f"{valor:,.2f}"
-    return numero.replace(",", "X").replace(".", ",").replace("X", ".")
+    casas_decimais = 0 if float(valor).is_integer() else 2
+    return formatar_numero(valor, casas_decimais=casas_decimais)
 
 class BaseGrafico(QWidget):
     def __init__(self, parent=None, dados=None, titulo="", formatador=None):
@@ -1069,7 +1070,7 @@ class Pizza(BaseGrafico):
                 # Porcentagem em Negrito (ex: 45.2%)
                 painter.setFont(font_legend_bold)
                 percent = (val / total) * 100
-                val_str = f"{percent:.1f}%"
+                val_str = f"{formatar_numero(percent, casas_decimais=1, agrupar_milhar=False)}%"
                 painter.drawText(
                     QRectF(x_percentual, ly, largura_percentual, 15),
                     Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,

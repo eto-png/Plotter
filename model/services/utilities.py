@@ -1,5 +1,7 @@
 # model/services/utilities.py
 
+from PySide6.QtCore import QSettings
+
 MESES_PARA_NUM = {
     "jan": "01", "fev": "02", "mar": "03", "abr": "04",
     "mai": "05", "jun": "06", "jul": "07", "ago": "08",
@@ -49,7 +51,27 @@ def formatar_coluna_mes(linhas: list, indice_coluna: int = 0) -> list:
     return resultado
 
 
-def formatar_moeda_brl(valor: float | int | None) -> str:
-    """Converte 1250.5 para 'R$ 1.250,50'."""
+def obter_separador_decimal() -> str:
+    """Retorna a preferência de separador numérico salva pelo aplicativo."""
+    separador = QSettings("TCC", "Plotter").value("decimal_separator", "comma")
+    return "point" if str(separador) == "point" else "comma"
+
+
+def formatar_numero(
+    valor: float | int | None,
+    casas_decimais: int = 0,
+    agrupar_milhar: bool = True,
+) -> str:
+    """Formata números conforme a preferência de separador decimal do usuário."""
     numero = float(valor or 0)
-    return f"R$ {numero:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    especificacao = f"{',' if agrupar_milhar else ''}.{max(0, casas_decimais)}f"
+    texto = format(numero, especificacao)
+
+    if obter_separador_decimal() == "comma":
+        return texto.replace(",", "\0").replace(".", ",").replace("\0", ".")
+    return texto
+
+
+def formatar_moeda_brl(valor: float | int | None) -> str:
+    """Converte um valor em moeda usando os separadores definidos pelo usuário."""
+    return f"R$ {formatar_numero(valor, casas_decimais=2)}"

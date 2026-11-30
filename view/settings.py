@@ -10,6 +10,7 @@ class Settings(QtWidgets.QWidget):
     #Cria um sinal
     theme_changed = QtCore.Signal(str)
     language_changed = QtCore.Signal(str)
+    decimal_separator_changed = QtCore.Signal(str)
     back = QtCore.Signal()
 
     def __init__(self):
@@ -88,6 +89,8 @@ class Settings(QtWidgets.QWidget):
         
         self.btnComma.setCheckable(True) #Torna os botões checaveis
         self.btnPoint.setCheckable(True)
+        self.btnComma.clicked.connect(lambda: self.decimal_separator_changed.emit("comma"))
+        self.btnPoint.clicked.connect(lambda: self.decimal_separator_changed.emit("point"))
         
         group_separador = QtWidgets.QButtonGroup(self) #Cria o grupo dos botões
         group_separador.setExclusive(True) #Habilita a exclusividade de check nos botões do grupo
@@ -210,6 +213,14 @@ class Settings(QtWidgets.QWidget):
         self.btnDark.blockSignals(False)
         self.btnLight.blockSignals(False)
         self.btnSystem.blockSignals(False)
+
+    def sync_decimal_separator_buttons(self, separator: str):
+        self.btnComma.blockSignals(True)
+        self.btnPoint.blockSignals(True)
+        self.btnComma.setChecked(separator != "point")
+        self.btnPoint.setChecked(separator == "point")
+        self.btnComma.blockSignals(False)
+        self.btnPoint.blockSignals(False)
 
     #Função que emite o sinal do combo_language para a main
     def _language_combo_changed(self, text: str):

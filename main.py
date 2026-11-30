@@ -116,6 +116,7 @@ class Window(QtWidgets.QWidget):
 
         #Recebe o sinal do arquivo "settings" e conecta à função de mundaça de tema
         self.settingsPage.theme_changed.connect(self.apply_theme)
+        self.settingsPage.decimal_separator_changed.connect(self.apply_decimal_separator)
         #Recebe o sinal do "settings" e conecta à função de mudar idioma
         self.settingsPage.language_changed.connect(self.on_language_change)
         #Recebe o sinal do "settings" para mudar a tela de volta à home
@@ -131,6 +132,7 @@ class Window(QtWidgets.QWidget):
         self.previous_screen = 0
 
         saved_theme = self.settings.value("theme", "dark")
+        self.apply_decimal_separator(str(self.settings.value("decimal_separator", "comma")))
         self.apply_theme(saved_theme)
         self.load_initial_language()
 
@@ -254,6 +256,16 @@ class Window(QtWidgets.QWidget):
         self.homePage.retranslate(lang_code)
         self.loadingPage.retranslate(lang_code)
         self.dashboardPage.retranslate(lang_code)
+
+    def apply_decimal_separator(self, separator: str):
+        """Persiste o separador numérico e redesenha o dashboard ativo."""
+        separator = "point" if separator == "point" else "comma"
+        self.settings.setValue("decimal_separator", separator)
+        self.settingsPage.sync_decimal_separator_buttons(separator)
+
+        controller = self.dashboardPage.controller
+        if controller is not None:
+            controller.atualizar_por_filtros()
 
     def start_loading(self, file_path: str):
         print(f"[App] Planilha selecionada: {file_path}")
