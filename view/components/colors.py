@@ -1,4 +1,5 @@
 from PySide6.QtGui import QColor
+import darkdetect
 
 # Modo escuro
 class TemaEscuro:
@@ -36,6 +37,14 @@ class TemaClaro:
     TEXTO_SECUNDARIO = QColor("#545557")
 
     # BORDAS = QColor("#383E54")
+
+
+def obter_tema(nome: str | None = None):
+    """Retorna o tema visual correspondente à configuração atual da aplicação."""
+    tema = (nome or "dark").strip().lower()
+    if tema == "system":
+        tema = "dark" if darkdetect.isDark() else "light"
+    return TemaEscuro() if tema == "dark" else TemaClaro()
 
 # Exemplo de uso:
 # from view.components.colors import TemaEscuro, TemaClaro

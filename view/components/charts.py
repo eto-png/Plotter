@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Qt, QRectF, QSettings, Property, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QLinearGradient, QFont, QPainterPath, QFontDatabase, QFontMetrics
 
-from view.components.colors import TemaEscuro, TemaClaro
+from view.components.colors import obter_tema
 from view.components.interactives import DropdownMenu
 
 
@@ -81,7 +81,7 @@ class BaseGrafico(QWidget):
     def __init__(self, parent=None, dados=None, titulo="", formatador=None):
         super().__init__(parent)
         self.settings = QSettings("TCC", "Plotter")
-        self.tema = TemaEscuro() if str(self.settings.value("theme", "dark")).lower() == "dark" else TemaClaro()
+        self.tema = obter_tema(str(self.settings.value("theme", "dark")))
         self.titulo = titulo
         self.fonte = "Poppins"
         self.dados = dados or []
@@ -91,6 +91,10 @@ class BaseGrafico(QWidget):
         # Variável interna da animação (1.0 = Gráfico 100% desenhado)
         self._progress = 1.0  
         self.setMinimumSize(240, 180)
+
+    def atualizar_cores_tema(self, nome_tema: str) -> None:
+        self.tema = obter_tema(nome_tema)
+        self.update()
 
     # --- DEFINIÇÃO DA PROPRIEDADE DE ANIMAÇÃO ---
     @Property(float)
@@ -680,8 +684,8 @@ class BarrasV(BaseGrafico):
 
             # 1. Gradiente Vertical da Barra (Verde Claro no topo, Escuro na base)
             gradient = QLinearGradient(0, y_topo, 0, y_baseline)
-            gradient.setColorAt(0.0, QColor(92, 255, 141))
-            gradient.setColorAt(1.0, tema.DESTAQUE_PRINCIPAL)
+            gradient.setColorAt(0.0, tema.DESTAQUE_PRINCIPAL)
+            gradient.setColorAt(1.0, QColor(0, 0, 0, 0))
 
             # 2. Desenho do Retângulo
             painter.setPen(Qt.PenStyle.NoPen)
@@ -1147,10 +1151,14 @@ class CardTitulo(QWidget):
     def __init__(self, parent=None, titulo_dashboard: str = ""):
         super().__init__(parent)
         self.settings = QSettings("TCC", "Plotter")
-        self.tema = TemaEscuro() if str(self.settings.value("theme", "dark")).lower() == "dark" else TemaClaro()
+        self.tema = obter_tema(str(self.settings.value("theme", "dark")))
         self.titulo_dashboard = titulo_dashboard
         self.fonte = "Poppins"
         self.setMinimumHeight(52)
+
+    def atualizar_cores_tema(self, nome_tema: str) -> None:
+        self.tema = obter_tema(nome_tema)
+        self.update()
 
     # ------------------------------------------------------------------
     def paintEvent(self, event):

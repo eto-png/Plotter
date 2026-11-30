@@ -169,10 +169,9 @@ class Window(QtWidgets.QWidget):
             self.btnMenu.hide()
 
     def on_sidebar_finished(self, abrir: bool):
-        if not abrir:
-            if self.stack.currentIndex() == 0:  # Só reexibe o btnMenu se estiver na Home
-                self.btnMenu.show()
-                self.btnMenu.raise_()
+        if not abrir and self.tela_permite_abrir_menu():
+            self.btnMenu.show()
+            self.btnMenu.raise_()
 
     #Função para mudar a tela
     def change_screen(self, indice: int = None):
@@ -225,6 +224,11 @@ class Window(QtWidgets.QWidget):
         #Concatenação dos arquivos .qss
         app.setStyleSheet(base_style + "\n" + theme_style)
 
+        for widget in self.findChildren(QtWidgets.QWidget):
+            atualizar_cores = getattr(widget, "atualizar_cores_tema", None)
+            if callable(atualizar_cores):
+                atualizar_cores(theme_real)
+
         if hasattr(self, "settingsPage"):
             self.settingsPage.sync_theme_buttons(theme)
 
@@ -262,7 +266,23 @@ class Window(QtWidgets.QWidget):
         self.ingestion_thread.step_changed.connect(self.loadingPage.on_step_changed)
         self.ingestion_thread.finished_success.connect(self.on_ingestion_finished)
         self.ingestion_thread.failed.connect(self.loadingPage.on_failed)
+        self.ingestion_thread.failed.connect(self.on_ingestion_failed)
         self.ingestion_thread.start()
+
+    def on_ingestion_failed(self, _index: int):
+        """Reexibe o acesso ao menu salvo na tela de erro da ingestão."""
+        if self.stack.currentIndex() == 2:
+            self.btnMenu.show()
+            self.btnMenu.raise_()
+
+    def tela_permite_abrir_menu(self) -> bool:
+        """O botão do menu fica disponível na Home e após uma falha de upload."""
+        tela_home = self.stack.currentIndex() == 0
+        erro_upload = (
+            self.stack.currentIndex() == 2
+            and self.loadingPage.image_status.property("img") == "error"
+        )
+        return tela_home or erro_upload
 
     def on_ingestion_finished(self, dashboard_id: str):
         schema = IngestionController.carregar_schema(dashboard_id) or {}

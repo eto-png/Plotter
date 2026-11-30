@@ -2,7 +2,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFrame
 from PySide6.QtCore import Qt, Signal, QRectF, QSettings
 from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QPainterPath, QPalette
 
-from view.components.colors import TemaEscuro, TemaClaro
+from view.components.colors import obter_tema
 
 class ItemMenuCustomizado(QWidget):
     """
@@ -159,7 +159,7 @@ class DropdownMenu(QWidget):
         self.oculto = oculto
         self.setFixedSize(180, 36)
         self.settings = QSettings("TCC", "Plotter")
-        self.tema = TemaEscuro() if self.settings.value("theme", "dark") == "dark" else TemaClaro()
+        self.tema = obter_tema(str(self.settings.value("theme", "dark")))
         self.fonte = "Poppins"
 
         self.texto_exibido = "Todos"
@@ -170,6 +170,19 @@ class DropdownMenu(QWidget):
         self.itens_criados: dict[str, ItemMenuCustomizado] = {}
         self._opcoes: list[str] = []
         self.desmarcados: set[str] = set()
+
+    def atualizar_cores_tema(self, nome_tema: str) -> None:
+        self.tema = obter_tema(nome_tema)
+        if self.popup is not None:
+            self.popup.tema = self.tema
+            self.popup.update()
+        for item in self.itens_criados.values():
+            item.tema = self.tema
+            item.update()
+        if self.item_selecionar_todos is not None:
+            self.item_selecionar_todos.tema = self.tema
+            self.item_selecionar_todos.update()
+        self.update()
 
     def adicionar_opcoes(
         self,

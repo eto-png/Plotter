@@ -307,6 +307,7 @@ class Sidebar(QtWidgets.QFrame):
       btn_item.setCursor(QtCore.Qt.PointingHandCursor)
       btn_item.setObjectName("btnDashItem")
       btn_item.setToolTip(dash["nome"])
+      btn_item.setProperty("dashboard_id", dash_id)
       btn_item.setCheckable(True)
       btn_item.setChecked(is_ativo)
       btn_item.clicked.connect(lambda _checked=False, d_id=dash_id: self.dashboard_selected.emit(d_id))
@@ -314,11 +315,58 @@ class Sidebar(QtWidgets.QFrame):
 
     layout.addStretch()
 
-  def atualizar_dashboards(self, ativo_id: str | None = None) -> None:
+  def atualizar_dashboards(
+    self,
+    ativo_id: str | None = None,
+  ) -> None:
     """Recarrega a lista de dashboards reais nas views Home e Dashboard."""
+    posicao_scroll_dashboards = self.scroll.verticalScrollBar().value()
+    posicao_scroll_home = self.home_scroll.verticalScrollBar().value()
     dashboards = self.listar_dashboards_disponiveis()
     self._popular_lista_dashboards(self.dash_list, dashboards, ativo_id=ativo_id)
     self._popular_lista_dashboards(self.home_dash_list, dashboards, ativo_id=None)
+
+    def restaurar_posicao_scroll(barra, posicao: int) -> None:
+      barra.setValue(min(posicao, barra.maximum()))
+
+    def revelar_dashboard_ativo() -> None:
+      if ativo_id:
+        self.dash_list.activate()
+        self.scroll_content.adjustSize()
+        self.scroll_content.updateGeometry()
+        for indice in range(self.dash_list.count()):
+          item = self.dash_list.itemAt(indice)
+          botao = item.widget() if item else None
+          if botao and botao.property("dashboard_id") == ativo_id:
+            self.scroll.ensureWidgetVisible(botao, 0, 6)
+            barra = self.scroll.verticalScrollBar()
+            topo_botao = botao.mapTo(self.scroll_content, QtCore.QPoint(0, 0)).y()
+            fim_botao = topo_botao + botao.height()
+            topo_visivel = barra.value()
+            fim_visivel = topo_visivel + self.scroll.viewport().height()
+            if topo_botao < topo_visivel + 6:
+              barra.setValue(max(barra.minimum(), topo_botao - 6))
+            elif fim_botao > fim_visivel - 6:
+              barra.setValue(min(
+                barra.maximum(),
+                fim_botao - self.scroll.viewport().height() + 6,
+              ))
+            return
+      restaurar_posicao_scroll(
+        self.scroll.verticalScrollBar(), posicao_scroll_dashboards
+      )
+
+    # Aguarda o layout recalcular a altura do conteúdo antes de ajustar a rolagem.
+    QtCore.QTimer.singleShot(
+      0,
+      revelar_dashboard_ativo,
+    )
+    QtCore.QTimer.singleShot(
+      0,
+      lambda: restaurar_posicao_scroll(
+        self.home_scroll.verticalScrollBar(), posicao_scroll_home
+      ),
+    )
 
   def set_dashboard_info(self, nome_dashboard: str | None) -> None:
     """Atualiza o botão da seção 'Dados desse Dashboard' com a planilha ativa."""
