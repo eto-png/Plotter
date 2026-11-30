@@ -1,5 +1,6 @@
 import re
 import unicodedata
+import csv
 import pandas as pd
 from pathlib import Path
 
@@ -7,7 +8,28 @@ from pathlib import Path
 _PADRAO_COLUNA_IDENTIFICADORA = re.compile(
     r"(?:^|_)(?:id|codigo|cod|sku|ean|isbn|serial|serie|"
     r"numero_de_serie|placa|chassi|vin|cpf|cnpj|rg|telefone|celular|"
-    r"phone|mobile|email|e_mail)(?:_|$)",
+    r"phone|mobile|email|e_mail|cep)(?:_|$)",
+    re.IGNORECASE,
+)
+
+_PADRAO_COLUNA_NUMERICA = re.compile(
+    r"(?:^|_)(?:valor|val|vlr|vl|vr|preco|total|subtotal|custo|cst|"
+    r"desconto|comissao|frete|faturamento|receita|quantidade|qtd|qtde|"
+    r"parcelas|taxa|imposto)(?:_|$)",
+    re.IGNORECASE,
+)
+
+_PADRAO_VALOR_NUMERICO_FLEXIVEL = re.compile(
+    r"^\s*(?:(?:R\$|RS|BRL|USD|US\$|\$|€)\s*)?"
+    r"-?(?:\d+(?:[\s.]\d{3})*,\d+|\d+(?:,\d{3})+\.\d+|\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)"
+    r"\s*%?\s*$",
+    re.IGNORECASE,
+)
+
+_PALAVRAS_CABECALHO = re.compile(
+    r"\b(produto|item|venda|data|valor|preco|custo|desconto|quantidade|qtd|"
+    r"cliente|categoria|marca|vendedor|cidade|estado|loja|filial|pagamento|"
+    r"total|pedido|estoque|descricao|codigo|numero|forma|parcelas)\b",
     re.IGNORECASE,
 )
 
@@ -29,14 +51,76 @@ class GenericDataSanitizer:
 
         ext = path.suffix.lower()
         if ext == ".csv":
-            try:
-                return pd.read_csv(path, encoding="utf-8")
-            except UnicodeDecodeError:
-                return pd.read_csv(path, encoding="latin-1")
+            for enc in ("utf-8", "latin-1"):
+                try:
+                    with path.open("r", encoding=enc, newline="") as arquivo:
+                        amostra = arquivo.read(8192)
+                    try:
+                        separador = csv.Sniffer().sniff(amostra, delimiters=",;\t|").delimiter
+                    except csv.Error:
+                        separador = max(",;\t|", key=lambda sep: amostra.count(sep))
+
+                    with path.open("r", encoding=enc, newline="") as arquivo:
+                        linhas_preview = [
+                            linha for _, linha in zip(
+                                range(10), csv.reader(arquivo, delimiter=separador)
+                            )
+                        ]
+                    preview = pd.DataFrame(linhas_preview)
+                    linha_cabecalho = GenericDataSanitizer._detectar_linha_cabecalho(preview)
+                    return pd.read_csv(
+                        path, encoding=enc, sep=separador, header=linha_cabecalho
+                    )
+                except UnicodeDecodeError:
+                    continue
+            raise ValueError("Não foi possível identificar a codificação do arquivo CSV.")
         elif ext in [".xlsx", ".xls"]:
-            return pd.read_excel(path)
+            preview = pd.read_excel(path, header=None, nrows=10)
+            linha_cabecalho = GenericDataSanitizer._detectar_linha_cabecalho(preview)
+            return pd.read_excel(path, header=linha_cabecalho)
         else:
             raise ValueError(f"Formato de arquivo não suportado: {ext}. Use .csv ou .xlsx")
+
+    @staticmethod
+    def _detectar_linha_cabecalho(preview: pd.DataFrame) -> int:
+        """Escolhe a linha mais parecida com cabeçalho entre as 10 primeiras."""
+        melhor_indice = 0
+        melhor_pontuacao = float("-inf")
+
+        for indice, linha in preview.iterrows():
+            valores = [str(valor).strip() for valor in linha.tolist() if pd.notna(valor) and str(valor).strip()]
+            if not valores:
+                continue
+
+            normalizados = [
+                "".join(
+                    caractere
+                    for caractere in unicodedata.normalize("NFKD", valor.lower())
+                    if not unicodedata.combining(caractere)
+                )
+                for valor in valores
+            ]
+            quantidade = len(valores)
+            texto = sum(any(caractere.isalpha() for caractere in valor) for valor in valores)
+            numericos = quantidade - texto
+            distintos = len(set(normalizados))
+            conhecidos = sum(bool(_PALAVRAS_CABECALHO.search(valor)) for valor in normalizados)
+
+            pontuacao = (
+                min(quantidade, 12)
+                + (texto / quantidade) * 1.5
+                + (distintos / quantidade)
+                + conhecidos * 2
+                - (numericos / quantidade)
+            )
+            if quantidade == 1:
+                pontuacao -= 2
+
+            if pontuacao > melhor_pontuacao:
+                melhor_indice = int(indice)
+                melhor_pontuacao = pontuacao
+
+        return melhor_indice
 
     @staticmethod
     def sanitize(df: pd.DataFrame) -> pd.DataFrame:
@@ -60,7 +144,7 @@ class GenericDataSanitizer:
                     else value
                 )
                 continue
-            clean_df[col] = GenericDataSanitizer._sanitize_series(clean_df[col])
+            clean_df[col] = GenericDataSanitizer._sanitize_series(clean_df[col], col_name=str(col))
 
         return clean_df
 
@@ -107,7 +191,7 @@ class GenericDataSanitizer:
     @staticmethod
     def _parse_numero_flexivel(valor: str) -> str:
         """Converte separadores numéricos comuns em PT-BR e inglês para ponto decimal."""
-        texto = re.sub(r"(?i)R\$\s*|%", "", valor).strip().replace(" ", "")
+        texto = re.sub(r"(?i)(?:R\$|RS|BRL|USD|US\$|\$|€)\s*|%", "", valor).strip().replace(" ", "")
         tem_ponto = "." in texto
         tem_virgula = "," in texto
 
@@ -127,42 +211,52 @@ class GenericDataSanitizer:
         return texto
 
     @staticmethod
-    def _sanitize_series(s: pd.Series) -> pd.Series:
+    def _sanitize_series(s: pd.Series, col_name: str = "") -> pd.Series:
         """
         Inspeciona a amostra dos dados de uma coluna e aplica a conversão adequada.
         """
         if s.dropna().empty:
             return s
 
+        if (
+            pd.api.types.is_numeric_dtype(s)
+            or pd.api.types.is_bool_dtype(s)
+            or pd.api.types.is_datetime64_any_dtype(s)
+        ):
+            return s
+
         sample = s.dropna().astype(str).str.strip()
 
-        # A. Detecção de Moedas ou Percentuais (ex: 'R$ 1.200,50' ou '2,5%')
-        is_currency_or_percent = sample.str.contains(r'R\$\s*[\d\.,]+|%').mean() > 0.3
-        if is_currency_or_percent:
-            cleaned_str = s.map(
-                lambda value: GenericDataSanitizer._parse_numero_flexivel(str(value))
-                if pd.notna(value)
-                else value
-            )
-            return pd.to_numeric(cleaned_str, errors='coerce')
-
-        # B. Detecção de Números Flutuantes em PT-BR sem prefixo R$ (ex: '120,50')
-        is_br_float = sample.str.match(r'^-?\d+(\.\d+)*,\d+$').mean() > 0.5
-        if is_br_float:
-            cleaned_str = s.map(
-                lambda value: GenericDataSanitizer._parse_numero_flexivel(str(value))
-                if pd.notna(value)
-                else value
-            )
-            return pd.to_numeric(cleaned_str, errors='coerce')
-
-        # C. Detecção de Datas (Ex: '2023-10-01' ou '01/10/2023')
-        is_br_date = sample.str.match(r'^\d{2}/\d{2}/\d{4}').mean() > 0.5
+        # A. Detecção de Datas antes de números (Ex: '2023-10-01', '01/10/2023' ou '01-10-2023')
+        is_br_date = sample.str.match(r'^\d{2}[/-]\d{2}[/-]\d{2,4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?$').mean() > 0.5
         if is_br_date:
             return pd.to_datetime(s, dayfirst=True, errors='coerce')
 
-        is_iso_date = sample.str.match(r'^\d{4}-\d{2}-\d{2}').mean() > 0.5
+        is_iso_date = sample.str.match(r'^\d{4}[/-]\d{2}[/-]\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2})?)?$').mean() > 0.5
         if is_iso_date:
             return pd.to_datetime(s, errors='coerce')
+
+        # B. Detecção de Moedas, Percentuais ou Números formatados (com ou sem R$)
+        is_currency_or_percent = sample.str.contains(
+            r'(?:R\$|BRL|USD|US\$|\$|€)\s*-?[\d\s.,]+|%',
+            case=False,
+            regex=True,
+        ).mean() > 0.3
+        is_flexible_number = sample.str.match(_PADRAO_VALOR_NUMERICO_FLEXIVEL).mean() > 0.5
+        is_named_numeric_col = bool(col_name and _PADRAO_COLUNA_NUMERICA.search(col_name))
+        has_mixed_numeric = (
+            is_named_numeric_col
+            and sample.str.match(_PADRAO_VALOR_NUMERICO_FLEXIVEL).mean() > 0.3
+        )
+
+        if is_currency_or_percent or is_flexible_number or has_mixed_numeric:
+            cleaned_str = s.map(
+                lambda value: GenericDataSanitizer._parse_numero_flexivel(str(value))
+                if pd.notna(value)
+                else value
+            )
+            converted = pd.to_numeric(cleaned_str, errors='coerce')
+            if converted.notna().any():
+                return converted
 
         return s

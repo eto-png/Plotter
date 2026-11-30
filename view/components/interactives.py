@@ -144,15 +144,19 @@ class MenuFlutuante(QWidget):
         painter.setPen(QPen(QColor("#1E2338"), 1))
         painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 10, 10)
         painter.end()
+
+
 class DropdownMenu(QWidget):
     """
     Botão em pílula com seleção múltipla, opção 'Selecionar Todos'
     e memória de itens desmarcados para filtros cascateados sem perda de opções.
+    Quando `oculto=True`, mantém o estado apenas em memória para filtros usados pela IA.
     """
     selecao_alterada = Signal(object)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, oculto: bool = False):
         super().__init__(parent)
+        self.oculto = oculto
         self.setFixedSize(180, 36)
         self.settings = QSettings("TCC", "Plotter")
         self.tema = TemaEscuro() if self.settings.value("theme", "dark") == "dark" else TemaClaro()
@@ -161,9 +165,10 @@ class DropdownMenu(QWidget):
         self.texto_exibido = "Todos"
         self._is_hovered = False
 
-        self.popup = MenuFlutuante(self.tema, parent=self)
+        self.popup = None if self.oculto else MenuFlutuante(self.tema, parent=self)
         self.item_selecionar_todos: ItemMenuCustomizado | None = None
         self.itens_criados: dict[str, ItemMenuCustomizado] = {}
+        self._opcoes: list[str] = []
         self.desmarcados: set[str] = set()
 
     def adicionar_opcoes(
@@ -176,6 +181,7 @@ class DropdownMenu(QWidget):
         Popula ou atualiza as opções do dropdown preservando exatamente
         o que o usuário desmarcou antes do cascateamento.
         """
+        opcoes_unicas = list(dict.fromkeys(lista_opcoes))
         if resetar_selecao:
             self.desmarcados.clear()
         elif manter_selecao is None:
@@ -187,224 +193,15 @@ class DropdownMenu(QWidget):
             # A seleção capturada pelo controller é a fonte de verdade para
             # as opções atuais. Preserve apenas as desmarcações de opções que
             # temporariamente não estão visíveis neste filtro.
-            opcoes_atuais = set(lista_opcoes)
+            opcoes_atuais = set(opcoes_unicas)
             selecionadas = set(manter_selecao)
             self.desmarcados.difference_update(opcoes_atuais)
             self.desmarcados.update(opcoes_atuais - selecionadas)
 
-        for i in reversed(range(self.popup.layout_itens.count())):
-            widget = self.popup.layout_itens.itemAt(i).widget()
-            if widget:
-                widget.deleteLater()
-        self.itens_criados.clear()
-        self.item_selecionar_todos = None
-
-        if lista_opcoes:
-            self.item_selecionar_todos = ItemMenuCustomizado(
-                "Selecionar Todos", self.tema, self.fonte, negrito=True, parent=self.popup
-            )
-            self.item_selecionar_todos.toggled.connect(self._ao_alternar_todos)
-            self.popup.layout_itens.addWidget(self.item_selecionar_todos)
-
-        for opcao in lista_opcoes:
-            item = ItemMenuCustomizado(opcao, self.tema, self.fonte, parent=self.popup)
-            item.marcado = opcao not in self.desmarcados
-            item.toggled.connect(lambda it=item: self._ao_alternar_item(it))
-            self.popup.layout_itens.addWidget(item)
-            self.itens_criados[opcao] = item
-
-        total_visuais = len(lista_opcoes) + (1 if self.item_selecionar_todos else 0)
-        self.popup.ajustar_altura(total_visuais)
-        self._atualizar_rotulo()
-
-    def obter_selecionados(self) -> list[str] | None:
-        """
-        Retorna:
-        - None: quando todas as opções visíveis estão marcadas ('Todos') ou o menu está vazio.
-        - list[str]: subconjunto marcado (ou [] se o usuário desmarcou tudo).
-        """
-        if not self.itens_criados:
-            return None
-
-        marcados = [opcao for opcao, item in self.itens_criados.items() if item.marcado]
-        if len(marcados) == len(self.itens_criados):
-            return None
-
-        return marcados
-
-    def obter_todas_opcoes(self) -> list[str]:
-        """Retorna todas as opções disponíveis no dropdown, independente da seleção."""
-        return list(self.itens_criados.keys())
-
-    def _ao_alternar_item(self, item: ItemMenuCustomizado):
-        if item.marcado:
-            self.desmarcados.discard(item.texto)
-        else:
-            self.desmarcados.add(item.texto)
-
-        self._avaliar_selecoes()
-
-    def _ao_alternar_todos(self):
-        """Marca ou desmarca todos os itens de uma vez e emite uma única atualização."""
-        if not self.item_selecionar_todos:
+        self._opcoes = opcoes_unicas
+        if self.oculto or self.popup is None:
             return
 
-        novo_estado = self.item_selecionar_todos.marcado
-        if novo_estado:
-            self.desmarcados.clear()
-        else:
-            self.desmarcados.update(self.itens_criados.keys())
-
-        for item in self.itens_criados.values():
-            item.marcado = novo_estado
-            item.update()
-
-        self._avaliar_selecoes()
-
-    def _atualizar_rotulo(self) -> list[str] | None:
-        """Atualiza o texto do botão e o estado visual do checkbox 'Selecionar Todos'."""
-        total = len(self.itens_criados)
-        qtd_marcados = sum(1 for item in self.itens_criados.values() if item.marcado)
-
-        if self.item_selecionar_todos:
-            todos_marcados = (total > 0 and qtd_marcados == total)
-            if self.item_selecionar_todos.marcado != todos_marcados:
-                self.item_selecionar_todos.marcado = todos_marcados
-                self.item_selecionar_todos.update()
-
-        if qtd_marcados == total and total > 0:
-            self.texto_exibido = "Todos"
-        elif total == 0 or qtd_marcados == 0:
-            self.texto_exibido = "Nenhum"
-        elif qtd_marcados == 1:
-            unico = next(op for op, item in self.itens_criados.items() if item.marcado)
-            self.texto_exibido = unico
-        else:
-            self.texto_exibido = f"{qtd_marcados} selecionados"
-
-        self.update()
-        return self.obter_selecionados()
-
-    def _avaliar_selecoes(self):
-        selecionados = self._atualizar_rotulo()
-        self.selecao_alterada.emit(selecionados)
-
-    def enterEvent(self, event):
-        self._is_hovered = True
-        self.update()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self._is_hovered = False
-        self.update()
-        super().leaveEvent(event)
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.itens_criados:
-            pos = self.mapToGlobal(self.rect().bottomLeft())
-            self.popup.move(pos.x(), pos.y() + 4)
-            self.popup.setFixedWidth(max(self.width(), 195))
-            self.popup.show()
-        super().mousePressEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        rect = self.rect()
-        btn_rect = QRectF(rect.adjusted(1, 1, -1, -1))
-        raio = btn_rect.height() / 2
-
-        cor_fundo = self.tema.FUNDO_CARD.lighter(120) if self._is_hovered else self.tema.FUNDO_CARD
-        painter.setBrush(QBrush(cor_fundo))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(btn_rect, raio, raio)
-
-        painter.setFont(QFont(self.fonte, 10))
-        painter.setPen(self.tema.TEXTO_PRINCIPAL)
-        margem_esq = 18
-        caixa_texto = QRectF(
-            btn_rect.left() + margem_esq,
-            btn_rect.top(),
-            btn_rect.width() - margem_esq - 28,
-            btn_rect.height()
-        )
-        painter.drawText(
-            caixa_texto,
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            painter.fontMetrics().elidedText(
-                self.texto_exibido,
-                Qt.TextElideMode.ElideRight,
-                max(0, int(caixa_texto.width())),
-            ),
-        )
-
-        # Seta (Chevron) à direita
-        x_seta = btn_rect.right() - 18
-        y_seta = btn_rect.center().y() - 2
-
-        path_seta = QPainterPath()
-        path_seta.moveTo(x_seta - 4, y_seta)
-        path_seta.lineTo(x_seta, y_seta + 4)
-        path_seta.lineTo(x_seta + 4, y_seta)
-
-        pen_seta = QPen(self.tema.TEXTO_PRINCIPAL, 1.5)
-        pen_seta.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen_seta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen_seta)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(path_seta)
-
-        painter.end()
-
-class DropdownMenu(QWidget):
-    """
-    Botão em pílula com seleção múltipla, opção 'Selecionar Todos'
-    e memória de itens desmarcados para filtros cascateados sem perda de opções.
-    """
-    selecao_alterada = Signal(object)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(180, 36)
-        self.settings = QSettings("TCC", "Plotter")
-        self.tema = TemaEscuro() if self.settings.value("theme", "dark") == "dark" else TemaClaro()
-        self.fonte = "Poppins"
-
-        self.texto_exibido = "Todos"
-        self._is_hovered = False
-
-        self.popup = MenuFlutuante(self.tema, parent=self)
-        self.item_selecionar_todos: ItemMenuCustomizado | None = None
-        self.itens_criados: dict[str, ItemMenuCustomizado] = {}
-        self.desmarcados: set[str] = set()
-
-    def adicionar_opcoes(
-        self,
-        lista_opcoes: list[str],
-        manter_selecao: list[str] | None = None,
-        resetar_selecao: bool = False
-    ):
-        """
-        Popula ou atualiza as opções do dropdown preservando exatamente
-        o que o usuário desmarcou antes do cascateamento.
-        """
-        if resetar_selecao:
-            self.desmarcados.clear()
-        elif manter_selecao is None:
-            # None representa "todos". Sincronize também o estado interno,
-            # para que opções que reapareçam depois do cascateamento não
-            # fiquem desmarcadas por uma seleção antiga.
-            self.desmarcados.clear()
-        else:
-            # A seleção capturada pelo controller é a fonte de verdade para
-            # as opções atuais. Preserve apenas as desmarcações de opções que
-            # temporariamente não estão visíveis neste filtro.
-            opcoes_atuais = set(lista_opcoes)
-            selecionadas = set(manter_selecao)
-            self.desmarcados.difference_update(opcoes_atuais)
-            self.desmarcados.update(opcoes_atuais - selecionadas)
-
         for i in reversed(range(self.popup.layout_itens.count())):
             widget = self.popup.layout_itens.itemAt(i).widget()
             if widget:
@@ -412,21 +209,21 @@ class DropdownMenu(QWidget):
         self.itens_criados.clear()
         self.item_selecionar_todos = None
 
-        if lista_opcoes:
+        if opcoes_unicas:
             self.item_selecionar_todos = ItemMenuCustomizado(
                 "Selecionar Todos", self.tema, self.fonte, negrito=True, parent=self.popup
             )
             self.item_selecionar_todos.toggled.connect(self._ao_alternar_todos)
             self.popup.layout_itens.addWidget(self.item_selecionar_todos)
 
-        for opcao in lista_opcoes:
+        for opcao in opcoes_unicas:
             item = ItemMenuCustomizado(opcao, self.tema, self.fonte, parent=self.popup)
             item.marcado = opcao not in self.desmarcados
             item.toggled.connect(lambda it=item: self._ao_alternar_item(it))
             self.popup.layout_itens.addWidget(item)
             self.itens_criados[opcao] = item
 
-        total_visuais = len(lista_opcoes) + (1 if self.item_selecionar_todos else 0)
+        total_visuais = len(opcoes_unicas) + (1 if self.item_selecionar_todos else 0)
         self.popup.ajustar_altura(total_visuais)
         self._atualizar_rotulo()
 
@@ -436,18 +233,18 @@ class DropdownMenu(QWidget):
         - None: quando todas as opções visíveis estão marcadas ('Todos') ou o menu está vazio.
         - list[str]: subconjunto marcado (ou [] se o usuário desmarcou tudo).
         """
-        if not self.itens_criados:
+        if not self._opcoes:
             return None
 
-        marcados = [opcao for opcao, item in self.itens_criados.items() if item.marcado]
-        if len(marcados) == len(self.itens_criados):
+        marcados = [opcao for opcao in self._opcoes if opcao not in self.desmarcados]
+        if len(marcados) == len(self._opcoes):
             return None
 
         return marcados
 
     def obter_todas_opcoes(self) -> list[str]:
         """Retorna todas as opções disponíveis no dropdown, independente da seleção."""
-        return list(self.itens_criados.keys())
+        return list(self._opcoes)
 
     def definir_selecao(self, valores: list[str] | None) -> None:
         """Define a seleção do dropdown programaticamente (usado pela IA)."""
@@ -456,8 +253,11 @@ class DropdownMenu(QWidget):
         else:
             selecionados = set(valores)
             self.desmarcados = {
-                op for op in self.itens_criados.keys() if op not in selecionados
+                op for op in self._opcoes if op not in selecionados
             }
+
+        if self.oculto:
+            return
 
         for opcao, item in self.itens_criados.items():
             item.marcado = opcao not in self.desmarcados

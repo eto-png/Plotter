@@ -28,15 +28,27 @@ class DashboardBuilder:
     }
 
     _QUERIES_DISPONIBILIDADE = {
+        "mes": "SELECT COUNT(*) FROM venda WHERE dt_venda IS NOT NULL AND TRIM(CAST(dt_venda AS TEXT)) != ''",
         "vendedor": "SELECT COUNT(*) FROM vendedor",
         "localidade": "SELECT COUNT(*) FROM localidade",
         "categoria": "SELECT COUNT(*) FROM categoria",
         "forma_pagamento": "SELECT COUNT(*) FROM forma_pagamento",
         "produto": "SELECT COUNT(*) FROM produto",
+        "cliente": "SELECT COUNT(*) FROM venda WHERE nm_cliente IS NOT NULL AND TRIM(nm_cliente) != ''",
         "atributo_item_venda": "SELECT COUNT(*) FROM atributo_item_venda",
         "produto.vl_custo": "SELECT COUNT(*) FROM produto WHERE vl_custo IS NOT NULL AND vl_custo > 0",
         "venda.vl_desconto": "SELECT COUNT(*) FROM venda WHERE vl_desconto IS NOT NULL AND vl_desconto > 0",
     }
+
+    _FILTROS_IA_DISPONIVEIS = (
+        {"chave": "mes", "titulo": "Período", "requer_tabela": "mes"},
+        {"chave": "categoria", "titulo": "Categoria", "requer_tabela": "categoria"},
+        {"chave": "produto", "titulo": "Produto", "requer_tabela": "produto"},
+        {"chave": "forma_pagamento", "titulo": "Forma de Pagamento", "requer_tabela": "forma_pagamento"},
+        {"chave": "vendedor", "titulo": "Vendedor", "requer_tabela": "vendedor"},
+        {"chave": "localidade", "titulo": "Localidade", "requer_tabela": "localidade"},
+        {"chave": "cliente", "titulo": "Cliente", "requer_tabela": "cliente"},
+    )
 
     def __init__(self, perfil_id: str, banco: BancoOperacoes):
         self.perfil_id = perfil_id or self.FALLBACK_PERFIL
@@ -74,25 +86,105 @@ class DashboardBuilder:
         return disponibilidade
 
     def _resolver_widgets(self, disponibilidade: dict[str, bool]) -> list[dict]:
-        """Ativa widgets principais disponíveis e substitui os indisponíveis por fallbacks."""
+        """Ativa widgets disponíveis e preenche gráficos ausentes com outra dimensão."""
         widgets_ativos: list[dict] = []
-        widgets_substituidos: set[str] = set()
-
-        for widget_def in self.template.get("widgets", []):
-            fallback_para = widget_def.get("fallback_para")
-            requer = widget_def.get("requer_tabela")
-            requisito_ok = requer is None or disponibilidade.get(requer, False)
-
-            if fallback_para is None:
-                if requisito_ok:
-                    widgets_ativos.append(widget_def)
-                else:
-                    widgets_substituidos.add(widget_def["id"])
-            elif fallback_para in widgets_substituidos:
-                if requisito_ok:
-                    widgets_ativos.append(widget_def)
-
+        definicoes = self.template.get("widgets", [])
+        alternativas = {item.get("fallback_para"): item for item in definicoes if item.get("fallback_para")}
+        dimensoes_usadas: set[str] = set()
+        for principal in (item for item in definicoes if not item.get("fallback_para")):
+            requisito = principal.get("requer_tabela")
+            if requisito is None or disponibilidade.get(requisito, False):
+                widgets_ativos.append(principal)
+                if requisito:
+                    dimensoes_usadas.add(requisito)
+                continue
+            alternativa = alternativas.get(principal["id"])
+            requisito_alternativa = alternativa.get("requer_tabela") if alternativa else None
+            if alternativa and (
+                requisito_alternativa is None
+                or disponibilidade.get(requisito_alternativa, False)
+            ):
+                widgets_ativos.append(alternativa)
+                dimensoes_usadas.add(alternativa.get("requer_tabela"))
+                continue
+            substituto = self._criar_grafico_dinamico(principal, disponibilidade, dimensoes_usadas)
+            if substituto is not None:
+                widgets_ativos.append(substituto)
+                dimensoes_usadas.add(substituto["requer_tabela"])
         return widgets_ativos
+
+    _DIMENSOES_GRAFICO = (
+        ("forma_pagamento", "Forma de pagamento", "COALESCE(NULLIF(fp.nm_forma_pagamento, ''), 'Sem informação')", "LEFT JOIN forma_pagamento fp ON fp.cd_forma_pagamento = v.cd_forma_pagamento"),
+        ("vendedor", "Vendedor", "COALESCE(NULLIF(vend.nm_vendedor, ''), 'Sem informação')", "LEFT JOIN vendedor vend ON vend.cd_vendedor = v.cd_vendedor"),
+        ("localidade", "Localidade", "COALESCE(NULLIF(loc.nm_localidade, ''), 'Sem informação')", "LEFT JOIN localidade loc ON loc.cd_localidade = v.cd_localidade"),
+        ("cliente", "Cliente", "COALESCE(NULLIF(v.nm_cliente, ''), 'Sem informação')", ""),
+        ("produto", "Produto", "p.nm_produto", ""),
+        ("categoria", "Categoria", "c.nm_categoria", "JOIN lista_categoria lc ON lc.cd_produto = p.cd_produto JOIN categoria c ON c.cd_categoria = lc.cd_categoria"),
+    )
+
+    def _criar_grafico_dinamico(self, widget_def: dict, disponibilidade: dict[str, bool], dimensoes_usadas: set[str]) -> dict | None:
+        if widget_def.get("tipo") not in {"Pizza", "GraficoPizza", "BarrasH", "BarrasV"}:
+            return None
+        query = widget_def.get("query", {}).get("query_base", "")
+        select = query.partition(" FROM ")[0]
+        if not select.upper().startswith("SELECT "):
+            return None
+        campos = self._separar_expressoes_select(select[7:])
+        if len(campos) < 2:
+            return None
+        metrica = campos[1]
+        for chave, titulo, expressao, join in self._DIMENSOES_GRAFICO:
+            if chave == widget_def.get("requer_tabela") or chave in dimensoes_usadas or not disponibilidade.get(chave, False):
+                continue
+            sql = (f"SELECT {expressao} AS dimensao, {metrica} FROM venda v "
+                   "JOIN lista_produtos lp ON lp.cd_venda = v.cd_venda "
+                   "JOIN produto p ON p.cd_produto = lp.cd_produto ")
+            if join:
+                sql += join + " "
+            sql += "GROUP BY dimensao ORDER BY total DESC"
+            sql = self._definir_alias_total(sql)
+            copia = dict(widget_def)
+            titulo_base = str(widget_def.get("titulo", "Vendas")).partition(" por ")[0].strip()
+            copia["titulo"] = f"{titulo_base} por {titulo.lower()}"
+            copia["requer_tabela"] = chave
+            copia["query"] = dict(widget_def["query"], query_base=sql, group_by="", order_by="", limit=None)
+            return copia
+        return None
+
+    @staticmethod
+    def _separar_expressoes_select(texto: str) -> list[str]:
+        partes: list[str] = []
+        inicio = profundidade = 0
+        aspas = None
+        for indice, caractere in enumerate(texto):
+            if aspas:
+                if caractere == aspas:
+                    aspas = None
+            elif caractere in "'\"":
+                aspas = caractere
+            elif caractere == "(":
+                profundidade += 1
+            elif caractere == ")":
+                profundidade -= 1
+            elif caractere == "," and profundidade == 0:
+                partes.append(texto[inicio:indice].strip())
+                inicio = indice + 1
+        partes.append(texto[inicio:].strip())
+        return partes
+
+    @classmethod
+    def _definir_alias_total(cls, sql: str) -> str:
+        inicio = len("SELECT ")
+        fim = sql.index(" FROM ")
+        campos = cls._separar_expressoes_select(sql[inicio:fim])
+        metrica = campos[1]
+        if " AS " in metrica.upper():
+            trecho, _, alias = metrica.rpartition(" AS ")
+            if alias.strip().strip('"`[]').lower() == "total":
+                return sql
+            metrica = trecho
+        campos[1] = f"{metrica} AS total"
+        return "SELECT " + ", ".join(campos) + sql[fim:]
 
     @staticmethod
     def _resolver_formatador(nome_formatador: str | None) -> Callable | None:
@@ -106,12 +198,80 @@ class DashboardBuilder:
             return formatar_coluna_mes
         return None
 
+    def _instanciar_e_registrar_filtro(
+        self,
+        controller: DashboardController,
+        parent_view,
+        titulo: str,
+        chave: str,
+        visivel: bool,
+        filtros_visiveis: list[CardFiltro],
+        filtros_ocultos: list[CardFiltro],
+        chaves_registradas: set[str],
+    ) -> None:
+        if chave in chaves_registradas:
+            return
+        card_filtro = CardFiltro(
+            parent=parent_view,
+            titulo=titulo,
+            chave_filtro=chave,
+            oculto=not visivel,
+        )
+        controller.registrar_filtro(card_filtro)
+        chaves_registradas.add(chave)
+        if visivel:
+            filtros_visiveis.append(card_filtro)
+        else:
+            # Mantém filtros acessíveis à IA sem exibi-los no layout do dashboard.
+            card_filtro.hide()
+            filtros_ocultos.append(card_filtro)
+
+    def _registrar_atributos_item(
+        self,
+        controller: DashboardController,
+        parent_view,
+        visivel: bool,
+        filtros_visiveis: list[CardFiltro],
+        filtros_ocultos: list[CardFiltro],
+        chaves_registradas: set[str],
+    ) -> None:
+        self.banco.conectar()
+        try:
+            atributos = self.banco.executar_select(
+                """
+                SELECT nm_atributo
+                FROM atributo_item_venda
+                GROUP BY nm_atributo
+                HAVING COUNT(DISTINCT vl_atributo) BETWEEN 2 AND 150
+                ORDER BY nm_atributo
+                """
+            ) or []
+        finally:
+            self.banco.desconectar()
+
+        for (nome_atributo,) in atributos:
+            chave = f"atributo:{nome_atributo}"
+            titulo = str(nome_atributo).replace("_", " ").strip().title()
+            self._instanciar_e_registrar_filtro(
+                controller=controller,
+                parent_view=parent_view,
+                titulo=titulo,
+                chave=chave,
+                visivel=visivel,
+                filtros_visiveis=filtros_visiveis,
+                filtros_ocultos=filtros_ocultos,
+                chaves_registradas=chaves_registradas,
+            )
+
     def construir(self, controller: DashboardController, parent_view=None) -> dict:
         """Constrói filtros e widgets em memória, registra no controller e retorna o grid."""
         disponibilidade = self._inspecionar_banco()
 
         filtros_instanciados: list[CardFiltro] = []
         filtros_ocultos: list[CardFiltro] = []
+        chaves_registradas: set[str] = set()
+        atributos_registrados = False
+
         for filtro_def in self.template.get("filtros", []):
             requer = filtro_def.get("requer_tabela")
             if requer is not None and not disponibilidade.get(requer, False):
@@ -119,48 +279,57 @@ class DashboardBuilder:
 
             visivel = filtro_def.get("visivel", True)
             if filtro_def.get("dinamico") == "atributos_item":
-                self.banco.conectar()
-                try:
-                    atributos = self.banco.executar_select(
-                        """
-                        SELECT nm_atributo
-                        FROM atributo_item_venda
-                        GROUP BY nm_atributo
-                        HAVING COUNT(DISTINCT vl_atributo) BETWEEN 2 AND 150
-                        ORDER BY nm_atributo
-                        """
-                    ) or []
-                finally:
-                    self.banco.desconectar()
-                for (nome_atributo,) in atributos:
-                    chave = f"atributo:{nome_atributo}"
-                    titulo = str(nome_atributo).replace("_", " ").strip().title()
-                    card_filtro = CardFiltro(
-                        parent=parent_view,
-                        titulo=titulo,
-                        chave_filtro=chave,
-                    )
-                    controller.registrar_filtro(card_filtro)
-                    if visivel:
-                        filtros_instanciados.append(card_filtro)
-                    else:
-                        # A IA ainda usa estes controles para consultar opções e guardar seleções.
-                        card_filtro.hide()
-                        filtros_ocultos.append(card_filtro)
+                atributos_registrados = True
+                self._registrar_atributos_item(
+                    controller=controller,
+                    parent_view=parent_view,
+                    visivel=visivel,
+                    filtros_visiveis=filtros_instanciados,
+                    filtros_ocultos=filtros_ocultos,
+                    chaves_registradas=chaves_registradas,
+                )
                 continue
 
-            card_filtro = CardFiltro(
-                parent=parent_view,
+            self._instanciar_e_registrar_filtro(
+                controller=controller,
+                parent_view=parent_view,
                 titulo=filtro_def["titulo"],
-                chave_filtro=filtro_def["chave"],
+                chave=filtro_def["chave"],
+                visivel=visivel,
+                filtros_visiveis=filtros_instanciados,
+                filtros_ocultos=filtros_ocultos,
+                chaves_registradas=chaves_registradas,
             )
-            controller.registrar_filtro(card_filtro)
-            if visivel:
-                filtros_instanciados.append(card_filtro)
-            else:
-                # Mantém filtros acessíveis à IA sem exibi-los no dashboard.
-                card_filtro.hide()
-                filtros_ocultos.append(card_filtro)
+
+        # Registra como ocultas as demais dimensões com dados no .db para que o chat de IA
+        # consiga filtrar por qualquer entidade da planilha sem alterar o layout visível.
+        for filtro_ia in self._FILTROS_IA_DISPONIVEIS:
+            chave = filtro_ia["chave"]
+            if chave in chaves_registradas:
+                continue
+            requer = filtro_ia["requer_tabela"]
+            if not disponibilidade.get(requer, False):
+                continue
+            self._instanciar_e_registrar_filtro(
+                controller=controller,
+                parent_view=parent_view,
+                titulo=filtro_ia["titulo"],
+                chave=chave,
+                visivel=False,
+                filtros_visiveis=filtros_instanciados,
+                filtros_ocultos=filtros_ocultos,
+                chaves_registradas=chaves_registradas,
+            )
+
+        if not atributos_registrados and disponibilidade.get("atributo_item_venda", False):
+            self._registrar_atributos_item(
+                controller=controller,
+                parent_view=parent_view,
+                visivel=False,
+                filtros_visiveis=filtros_instanciados,
+                filtros_ocultos=filtros_ocultos,
+                chaves_registradas=chaves_registradas,
+            )
 
         widgets_ativos = self._resolver_widgets(disponibilidade)
         itens_grid: list[dict] = []

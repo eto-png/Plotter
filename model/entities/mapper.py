@@ -23,12 +23,14 @@ class SchemaMapper:
         (
             re.compile(
                 r"^(?:(?:nome|name|titulo|title|descricao|description)_"
-                r"(?:do_)?(?:produto|item|bem|artigo)|"
+                r"(?:do_)?(?:produto|item|bem|artigo|material|servico)|"
                 r"nome|name|titulo|title|descricao|description|"
                 r"(?:produto|product|item|artigo|article|bem|good|asset)"
-                r"(?:_vendido|_sold|_name|_description)?|"
+                r"(?:_vendido|_sold|_name|_description|_servico|_material)?|"
+                r"material_(?:de_)?construcao|produto_ou_servico|"
                 r"mercadoria|veiculo|vehicle|carro|automovel|imovel|casa|"
-                r"livro|jogo|brinquedo|roupa|eletronico|eletrodomestico|peca)$",
+                r"livro|jogo|brinquedo|roupa|eletronico|eletrodomestico|peca|"
+                r"servico|insumo|equipamento)$",
                 re.IGNORECASE,
             ),
             "produto",
@@ -37,7 +39,7 @@ class SchemaMapper:
             re.compile(
                 r"^(?:(?:marca|brand|fabricante|manufacturer)(?:_.*)?|"
                 r"categoria|category|grupo|group|familia|family|"
-                r"linha|product_line|colecao|collection)$",
+                r"linha|product_line|colecao|collection|departamento|secao|setor)$",
                 re.IGNORECASE,
             ),
             "categoria",
@@ -98,6 +100,21 @@ class SchemaMapper:
         re.IGNORECASE,
     )
 
+    _PADRAO_MARCA = re.compile(
+        r"^(?:marca|brand|fabricante|manufacturer)(?:_.*)?$",
+        re.IGNORECASE,
+    )
+    _PADRAO_CATEGORIA_EXPLICITA = re.compile(
+        r"^(?:categoria|category|grupo|group|familia|family|"
+        r"linha|product_line|colecao|collection|departamento|secao|setor)$",
+        re.IGNORECASE,
+    )
+    _PADRAO_PRODUTO_FALLBACK = re.compile(
+        r"^(?:material|materiais|insumo|insumos|servico|servicos|"
+        r"equipamento|equipamentos|peca|pecas)$",
+        re.IGNORECASE,
+    )
+
     def __init__(self, model_filename: str = "qwen2.5-3b-instruct-q4_k_m.gguf"):
         self.model_path = ROOT_DIR / "ai" / model_filename
         self._llm = None
@@ -135,6 +152,53 @@ class SchemaMapper:
                 mapeamento[nome] = mapeamento_existente[nome]
             else:
                 mapeamento[nome] = "atributo"
+
+        # Evita misturar Marca e Categoria na tabela `categoria` (o que duplica faturamento nos gráficos):
+        # se houver uma coluna explícita de categoria, rebaixa marca/fabricante para atributo.
+        tem_categoria_explicita = any(
+            dest == "categoria" and cls._PADRAO_CATEGORIA_EXPLICITA.fullmatch(col)
+            for col, dest in mapeamento.items()
+        )
+        if tem_categoria_explicita:
+            for col, dest in list(mapeamento.items()):
+                if dest == "categoria" and cls._PADRAO_MARCA.fullmatch(col):
+                    mapeamento[col] = "atributo"
+
+        # Garante que colunas como "Material" ou "Modelo" virem "produto" caso nenhuma coluna
+        # tenha sido mapeada como produto (evita descartar todas as linhas no repositório).
+        if "produto" not in mapeamento.values():
+            candidato_produto = next(
+                (
+                    col
+                    for col in mapeamento
+                    if not cls.PADRAO_FORA_ITEM.search(col)
+                    and cls._PADRAO_PRODUTO_FALLBACK.fullmatch(col)
+                ),
+                None,
+            )
+            if candidato_produto is None and mapeamento_existente:
+                candidato_produto = next(
+                    (
+                        col
+                        for col, dest in mapeamento_existente.items()
+                        if dest == "produto"
+                        and col in mapeamento
+                        and not cls.PADRAO_FORA_ITEM.search(col)
+                    ),
+                    None,
+                )
+            if candidato_produto is None:
+                candidato_produto = next(
+                    (
+                        col
+                        for col in mapeamento
+                        if re.fullmatch(r"modelo|model", col, re.IGNORECASE)
+                    ),
+                    None,
+                )
+            if candidato_produto is not None:
+                mapeamento[candidato_produto] = "produto"
+
         return mapeamento
 
     def _get_llm(self) -> Llama | None:

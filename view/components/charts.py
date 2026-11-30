@@ -799,16 +799,24 @@ class Pizza(BaseGrafico):
 class CardFiltro(BaseGrafico):
     """
     Card estilizado dedicado a exibir um filtro dropdown genérico
-    (Mês, Categoria, Produto, Vendedor, Localidade ou atributo do item).
+    (Mês, Categoria, Produto, Vendedor, Localidade, Cliente ou atributo do item).
     """
-    def __init__(self, parent=None, dados=None, titulo="Filtro: Mês", chave_filtro: str = "mes"):
+    def __init__(
+        self,
+        parent=None,
+        dados=None,
+        titulo="Filtro: Mês",
+        chave_filtro: str = "mes",
+        oculto: bool = False,
+    ):
         super().__init__(parent, dados, titulo)
         self.chave_filtro = chave_filtro
+        self.oculto = oculto
 
         self.setMinimumSize(250, 110)
         self.resize(260, 120)
 
-        self.btn_filtro = DropdownMenu(self)
+        self.btn_filtro = DropdownMenu(self, oculto=oculto)
 
     def popular_filtro(self, lista_opcoes: list[str], manter_selecao: list[str] | None = None):
         """Popula ou atualiza as opções do dropdown preservando seleções no cascateamento."""

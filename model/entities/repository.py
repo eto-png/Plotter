@@ -1,8 +1,10 @@
+import math
 import pandas as pd
 import re
 
 from model.database.banco import BancoOperacoes
 from model.services.profile_classifier import BusinessProfileClassifier
+from model.services.sanitizer import GenericDataSanitizer
 
 
 def _para_sql(valor):
@@ -13,12 +15,165 @@ def _para_sql(valor):
     return valor
 
 
+def _para_numero(valor) -> float | None:
+    """Converte com segurança números nativos, numpy ou strings monetárias para float."""
+    val = _para_sql(valor)
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        num = float(val)
+        return num if math.isfinite(num) else None
+    texto = str(val).strip()
+    if not texto:
+        return None
+    try:
+        num = float(GenericDataSanitizer._parse_numero_flexivel(texto))
+        return num if math.isfinite(num) else None
+    except ValueError:
+        return None
+
+
+def _para_data_iso(valor) -> str | None:
+    """Normaliza Timestamp, date ou string (BR/ISO) para 'YYYY-MM-DD'."""
+    val = _para_sql(valor)
+    if val is None:
+        return None
+    if hasattr(val, "strftime"):
+        return val.strftime("%Y-%m-%d")
+    texto = str(val).strip()
+    if not texto:
+        return None
+    if re.match(r"^\d{4}-\d{2}-\d{2}", texto):
+        return texto[:10]
+    dayfirst = bool(re.match(r"^\d{2}[/-]\d{2}[/-]\d{2,4}", texto))
+    dt = pd.to_datetime(texto, dayfirst=dayfirst, errors="coerce")
+    if pd.isna(dt):
+        return None
+    return dt.strftime("%Y-%m-%d")
+
+
+_PADRAO_VL_UNITARIO = re.compile(
+    r"^(?:valor|val|vlr|vl|vr|preco)[\s_\-.]*(?:unitario|unit|unt|un)$|"
+    r"^(?:vl_preco|preco_venda|preco_de_venda|preco|valor_unitario_produto)$",
+    re.IGNORECASE,
+)
+_PADRAO_VL_TOTAL = re.compile(
+    r"^(?:total|vl_total|valor_total|valor_total_venda|total_venda|total_da_venda|"
+    r"valor_venda|valor_de_venda|valor_da_venda|vl_venda|subtotal|faturamento|receita|"
+    r"(?:valor|preco)_(?:do_|da_)?(?:veiculo|carro|imovel|bem|item|material|servico|"
+    r"negociado|final|liquido|bruto|pedido))$",
+    re.IGNORECASE,
+)
+_PADRAO_VL_GENERICO = re.compile(
+    r"^(?:valor|vlr|price|amount|value)$",
+    re.IGNORECASE,
+)
+_PADRAO_VL_CUSTO = re.compile(
+    r"^(?:(?:valor|val|vlr|vl|vr|preco)[\s_\-.]*(?:de_)?)?(?:custo|cst)(?:_.*)?$",
+    re.IGNORECASE,
+)
+_PADRAO_DS_PRODUTO = re.compile(
+    r"^(?:descricao|desc|ds_produto|descricao_produto)$",
+    re.IGNORECASE,
+)
+
+
+def _identificar_colunas_transacao(df: pd.DataFrame) -> dict[str, str | None]:
+    """Identifica colunas de data, quantidades, preços, totais, cliente e observações."""
+    cols = {
+        "dt_venda": None,
+        "nr_parcelas": None,
+        "vl_total": None,
+        "vl_desconto": None,
+        "ds_observacao": None,
+        "ds_produto": None,
+        "nm_cliente": None,
+        "qt_produto": None,
+        "vl_unitario": None,
+        "vl_custo": None,
+        "pc_desconto_unitario": None,
+    }
+    col_vl_generico = None
+
+    for coluna in df.columns:
+        nome_coluna = str(coluna).strip().lower()
+
+        if cols["dt_venda"] is None and nome_coluna in {
+            "data", "dt_venda", "data_venda", "data_da_venda", "datahora",
+            "data_hora", "data_pedido", "dt_pedido", "dt",
+            "data_negociacao", "data_compra", "data_emissao", "data_transacao",
+        }:
+            cols["dt_venda"] = coluna
+            continue
+        if cols["nr_parcelas"] is None and nome_coluna in {
+            "parcelas", "nr_parcelas", "numero_parcelas", "qtd_parcelas", "qtde_parcelas",
+        }:
+            cols["nr_parcelas"] = coluna
+            continue
+        if cols["vl_desconto"] is None and nome_coluna in {
+            "desconto", "vl_desconto", "valor_desconto", "valor_do_desconto", "desconto_total",
+        }:
+            cols["vl_desconto"] = coluna
+            continue
+        if cols["ds_observacao"] is None and nome_coluna in {
+            "observacao", "observacoes", "ds_observacao", "descricao_observacao", "obs",
+        }:
+            cols["ds_observacao"] = coluna
+            continue
+        if cols["ds_produto"] is None and _PADRAO_DS_PRODUTO.fullmatch(nome_coluna):
+            cols["ds_produto"] = coluna
+            continue
+        if cols["nm_cliente"] is None and nome_coluna in {
+            "cliente", "nm_cliente", "nome_cliente", "nome_do_cliente", "empresa", "comprador",
+        }:
+            cols["nm_cliente"] = coluna
+            continue
+        if cols["qt_produto"] is None and nome_coluna in {
+            "quantidade", "qt_produto", "quantidade_produto", "qtd",
+            "qtde", "qtd_produto", "quant", "unidades", "volume",
+        }:
+            cols["qt_produto"] = coluna
+            continue
+        if cols["pc_desconto_unitario"] is None and nome_coluna in {
+            "desconto_unitario", "pc_desconto_unitario", "percentual_desconto_unitario",
+        }:
+            cols["pc_desconto_unitario"] = coluna
+            continue
+        if cols["vl_custo"] is None and _PADRAO_VL_CUSTO.fullmatch(nome_coluna):
+            cols["vl_custo"] = coluna
+            continue
+        if cols["vl_unitario"] is None and _PADRAO_VL_UNITARIO.fullmatch(nome_coluna):
+            cols["vl_unitario"] = coluna
+            continue
+        if cols["vl_total"] is None and _PADRAO_VL_TOTAL.fullmatch(nome_coluna):
+            cols["vl_total"] = coluna
+            continue
+        if col_vl_generico is None and _PADRAO_VL_GENERICO.fullmatch(nome_coluna):
+            col_vl_generico = coluna
+
+    if col_vl_generico is not None:
+        if cols["vl_unitario"] is None and cols["vl_total"] is None:
+            cols["vl_unitario"] = col_vl_generico
+        elif cols["vl_unitario"] is None:
+            cols["vl_unitario"] = col_vl_generico
+        elif cols["vl_total"] is None:
+            cols["vl_total"] = col_vl_generico
+
+    return cols
+
+
 class GenericDatabaseRepository:
     def __init__(self, nome_dashboard):
         self.nome_dashboard = nome_dashboard
         self.banco = BancoOperacoes(nome_dashboard)
 
     def inserir_extremidades(self, df: pd.DataFrame, mapa: dict):
+        cols_transacao = _identificar_colunas_transacao(df)
+        col_vl_unitario = cols_transacao["vl_unitario"]
+        col_vl_total = cols_transacao["vl_total"]
+        col_qt_produto = cols_transacao["qt_produto"]
+        col_vl_custo = cols_transacao["vl_custo"]
+        col_ds_produto = cols_transacao["ds_produto"] or cols_transacao["ds_observacao"]
 
         self.banco.conectar()
         try:
@@ -39,22 +194,36 @@ class GenericDatabaseRepository:
                         case "produto":
                             if self.banco.pegar_produto(nome):
                                 continue
-                            padrao_valor_unitario = r"(?i)\b(valor|val|vlr|vl|vr|pre[çc]o)[\s_\-\.]*(unit[aá]rio|unit|unt|un)\b"
-                            padrao_valor_venda = r"(?i)\b(preco_venda|valor_venda|valor_de_venda|vl_preco)\b"
-                            padrao_valor_custo = r"(?i)\b((valor|val|vlr|vl|vr|pre[çc]o)[\s_\-\.]*)?(custo|cst)\b"
-                            padrao_obs_ds = r"(?i)\b(descri[çc][aã]o|desc|observa[çc][aã]o|obs)\b"
-                            valor_unitario = None
-                            valor_custo = None
-                            ds_obs = None
+                            primeira_linha = df.loc[df[coluna] == valor].iloc[0]
 
-                            for col in df.columns:
-                                valor_coluna = _para_sql(df.loc[df[coluna] == valor, col].values[0])
-                                if re.search(padrao_valor_unitario, col) or re.search(padrao_valor_venda, col):
-                                    valor_unitario = valor_coluna
-                                elif re.search(padrao_valor_custo, col):
-                                    valor_custo = valor_coluna
-                                elif re.search(padrao_obs_ds, col):
-                                    ds_obs = valor_coluna
+                            valor_unitario = (
+                                _para_numero(primeira_linha[col_vl_unitario])
+                                if col_vl_unitario
+                                else None
+                            )
+                            if valor_unitario is None and col_vl_total:
+                                valor_total = _para_numero(primeira_linha[col_vl_total])
+                                qtd = (
+                                    _para_numero(primeira_linha[col_qt_produto])
+                                    if col_qt_produto
+                                    else None
+                                )
+                                if valor_total is not None:
+                                    if qtd is not None and qtd > 0:
+                                        valor_unitario = valor_total / qtd
+                                    else:
+                                        valor_unitario = valor_total
+
+                            valor_custo = (
+                                _para_numero(primeira_linha[col_vl_custo])
+                                if col_vl_custo
+                                else None
+                            )
+                            ds_obs = (
+                                _para_sql(primeira_linha[col_ds_produto])
+                                if col_ds_produto
+                                else None
+                            )
 
                             self.banco.inserir_produto(
                                 nome,
@@ -114,63 +283,16 @@ class GenericDatabaseRepository:
                     if coluna in df.columns:
                         col_atributos.append(coluna)
 
-        #venda
-        col_dt_venda = None
-        col_nr_parcelas = None
-        col_vl_total = None
-        col_vl_desconto = None
-        col_ds_observacao = None
-        col_nm_cliente = None
-
-        #lista_produtos
-        col_qt_produto = None
-        col_vl_unitario = None
-        col_desconto_unitario = None
-
-        for coluna in df.columns:
-            nome_coluna = str(coluna).lower()
-            #venda
-            if nome_coluna in [
-                "data", "dt_venda", "data_venda", "data_da_venda", "datahora",
-                "data_hora", "data_pedido", "dt_pedido", "dt",
-            ]:
-                col_dt_venda = coluna ; continue
-            if nome_coluna in ["parcelas", "nr_parcelas", "numero_parcelas"]:
-                col_nr_parcelas = coluna ; continue 
-            if nome_coluna in [
-                "total", "vl_total", "valor_total", "valor_total_venda",
-                "valor_de_venda", "vl_venda",
-            ]:
-                col_vl_total = coluna ; continue
-            if nome_coluna in ["desconto", "vl_desconto", "valor_desconto"]:
-                col_vl_desconto = coluna ; continue
-            if nome_coluna in ["observacao", "ds_observacao", "descricao_observacao", "obs"]:
-                col_ds_observacao = coluna ; continue
-            if nome_coluna in ["cliente", "nm_cliente", "nome_cliente", "empresa"]:
-                col_nm_cliente = coluna ; continue
-
-            #lista_produtos
-            if nome_coluna in [
-                "quantidade", "qt_produto", "quantidade_produto", "qtd",
-                "qtde", "qtd_produto", "quant",
-            ]:
-                col_qt_produto = coluna ; continue
-            if nome_coluna in [
-                "valor_unitario", "vl_unitario", "valor_unitario_produto",
-                "preco_unitario", "preco", "preco_venda", "valor_venda",
-                "valor_de_venda", "valor", "vl_preco",
-            ]:
-                col_vl_unitario = coluna ; continue
-            if nome_coluna in [
-                "desconto_unitario", "pc_desconto_unitario",
-                "percentual_desconto_unitario",
-            ]:
-                col_desconto_unitario = coluna ; continue
-
-        # Em planilhas de vendas, o valor da venda também é o preço unitário
-        # quando cada linha representa uma única unidade/pedido.
-        if col_vl_unitario is None and col_vl_total is not None:
-            col_vl_unitario = col_vl_total
+        cols_transacao = _identificar_colunas_transacao(df)
+        col_dt_venda = cols_transacao["dt_venda"]
+        col_nr_parcelas = cols_transacao["nr_parcelas"]
+        col_vl_total = cols_transacao["vl_total"]
+        col_vl_desconto = cols_transacao["vl_desconto"]
+        col_ds_observacao = cols_transacao["ds_observacao"]
+        col_nm_cliente = cols_transacao["nm_cliente"]
+        col_qt_produto = cols_transacao["qt_produto"]
+        col_vl_unitario = cols_transacao["vl_unitario"]
+        col_desconto_unitario = cols_transacao["pc_desconto_unitario"]
 
         try:
             for index, row in df.iterrows():
@@ -215,31 +337,32 @@ class GenericDatabaseRepository:
                         if forma_pagamento:
                             cd_forma_pagamento = forma_pagamento["cd_forma_pagamento"]
 
-                dt_raw = _para_sql(row.get(col_dt_venda, None)) if col_dt_venda else None
-                if dt_raw is not None:
-                    dt_venda = dt_raw.strftime('%Y-%m-%d') if hasattr(dt_raw, "strftime") else str(dt_raw)[:10]
-                else:
-                    dt_venda = None
+                dt_venda = _para_data_iso(row.get(col_dt_venda, None)) if col_dt_venda else None
 
-                nr_parcelas = _para_sql(row.get(col_nr_parcelas, None)) if col_nr_parcelas else None
-                vl_total = _para_sql(row.get(col_vl_total, None)) if col_vl_total else None
-                vl_desconto = _para_sql(row.get(col_vl_desconto, None)) if col_vl_desconto else None
+                nr_parcelas = _para_numero(row.get(col_nr_parcelas, None)) if col_nr_parcelas else None
+                if nr_parcelas is not None:
+                    nr_parcelas = int(round(nr_parcelas))
+                vl_total = _para_numero(row.get(col_vl_total, None)) if col_vl_total else None
+                vl_desconto = _para_numero(row.get(col_vl_desconto, None)) if col_vl_desconto else None
                 ds_observacao = _para_sql(row.get(col_ds_observacao, None)) if col_ds_observacao else None
                 nm_cliente = _para_sql(row.get(col_nm_cliente, None)) if col_nm_cliente else None
 
-                qt_produto = _para_sql(row.get(col_qt_produto, None)) if col_qt_produto else None
+                qt_produto = _para_numero(row.get(col_qt_produto, None)) if col_qt_produto else None
                 if qt_produto is None:
                     qt_produto = 1
-                vl_unitario = _para_sql(row.get(col_vl_unitario, None)) if col_vl_unitario else None
+
+                vl_unitario = _para_numero(row.get(col_vl_unitario, None)) if col_vl_unitario else None
+                if vl_unitario is None and vl_total is not None:
+                    vl_unitario = (vl_total / qt_produto) if qt_produto > 0 else vl_total
                 if vl_unitario is None:
-                    vl_unitario = produto_info.get("vl_preco")
+                    vl_unitario = _para_numero(produto_info.get("vl_preco"))
                 if (
                     (vl_total is None or vl_total == 0)
                     and isinstance(vl_unitario, (int, float))
                     and isinstance(qt_produto, (int, float))
                 ):
                     vl_total = vl_unitario * qt_produto
-                pc_desconto_unitario = _para_sql(
+                pc_desconto_unitario = _para_numero(
                     row.get(col_desconto_unitario, None)
                 ) if col_desconto_unitario else None
 

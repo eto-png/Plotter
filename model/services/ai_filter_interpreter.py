@@ -263,17 +263,84 @@ def _resolver_filtro_ano_modelo(
     return filtros_ano_modelo or None
 
 
+_STOPWORDS_FILTRO = {
+    "apenas", "somente", "so", "filtra", "filtrar", "filtro", "filtros",
+    "mostra", "mostrar", "exibe", "exibir", "quero", "ver", "traz", "trazer",
+    "de", "da", "do", "das", "dos", "na", "no", "nas", "nos", "em", "com",
+    "sem", "por", "para", "entre", "ate", "os", "as", "um", "uma", "uns",
+    "umas", "que", "qual", "quais", "esse", "este", "essa", "esta",
+    "venda", "vendas", "compra", "compras", "item", "itens",
+    "produto", "produtos", "categoria", "categorias", "marca", "marcas",
+    "fabricante", "montadora", "carro", "carros", "veiculo", "veiculos",
+    "vendedor", "vendedores", "vendedora", "vendedoras",
+    "localidade", "localidades", "cidade", "cidades", "loja", "lojas",
+    "filial", "filiais", "regiao", "regioes",
+    "cliente", "clientes", "comprador", "compradores",
+    "forma", "formas", "meio", "meios", "metodo", "metodos",
+    "pagamento", "pagamentos", "status", "situacao", "atributo", "atributos",
+    "valor", "preco", "total", "mes", "meses", "ano", "anos",
+    "acima", "abaixo", "maior", "menor", "minimo", "maximo",
+    "passado", "atual", "ultimo", "ultima", "ultimos", "ultimas", "hoje",
+}
+
+_MAX_OPCOES_POR_FILTRO_LLM = 25
+_MAX_CHARS_OPCOES_LLM = 3000
+
+
+def _normalizar_token_pt(token: str) -> str:
+    if len(token) >= 5 and token.endswith("s"):
+        return token[:-1]
+    return token
+
+
+def _extrair_tokens_relevantes(texto: str) -> set[str]:
+    tokens = re.findall(r"[a-z0-9]{2,}", _normalizar_mes(texto))
+    return {
+        _normalizar_token_pt(tok)
+        for tok in tokens
+        if tok not in _STOPWORDS_FILTRO
+        and tok not in _MESES_PT
+        and not (tok.isdigit() and len(tok) < 4)
+    }
+
+
 def _resolver_opcoes_mencionadas(
     texto_usuario: str,
     opcoes_disponiveis: list[str],
+    permitir_token_unico: bool = False,
 ) -> list[str] | None:
+    if not opcoes_disponiveis:
+        return None
+
     texto = _normalizar_mes(texto_usuario)
     correspondencias = []
     for opcao in opcoes_disponiveis:
         valor = _normalizar_mes(opcao)
         if len(valor) >= 2 and re.search(rf"(?<!\w){re.escape(valor)}(?!\w)", texto):
             correspondencias.append(opcao)
-    return correspondencias or None
+
+    if correspondencias or not permitir_token_unico:
+        return correspondencias or None
+
+    tokens_usuario = {
+        tok
+        for tok in _extrair_tokens_relevantes(texto)
+        if len(tok) >= 4
+    }
+    if not tokens_usuario:
+        return None
+
+    correspondencias_token = []
+    for opcao in opcoes_disponiveis:
+        palavras_opcao = {
+            _normalizar_token_pt(p)
+            for p in re.findall(r"[a-z0-9]{2,}", _normalizar_mes(opcao))
+            if p not in _STOPWORDS_FILTRO
+        }
+        if tokens_usuario.intersection(palavras_opcao):
+            correspondencias_token.append(opcao)
+
+    return correspondencias_token or None
 
 
 def _resolver_filtros_atributo(
@@ -285,10 +352,57 @@ def _resolver_filtros_atributo(
     for chave, opcoes in opcoes_por_filtro.items():
         if not chave.startswith("atributo:"):
             continue
-        correspondencias = _resolver_opcoes_mencionadas(texto, opcoes) or []
+        correspondencias = (
+            _resolver_opcoes_mencionadas(texto, opcoes, permitir_token_unico=True)
+            or []
+        )
         if correspondencias:
             resultado[chave] = correspondencias
     return resultado
+
+
+def _preparar_opcoes_para_llm(
+    texto_usuario: str,
+    opcoes_por_filtro: dict[str, list[str]],
+) -> dict[str, list[str]]:
+    """
+    Compacta `opcoes_por_filtro` para caber com folga na janela de contexto
+    do modelo local (2048 tokens) mesmo quando há colunas com muitas opções.
+    """
+    tokens_usuario = _extrair_tokens_relevantes(texto_usuario)
+    selecionadas: dict[str, list[str]] = {}
+
+    for chave, opcoes in opcoes_por_filtro.items():
+        if not opcoes:
+            continue
+        if len(opcoes) <= _MAX_OPCOES_POR_FILTRO_LLM:
+            selecionadas[chave] = list(opcoes)
+            continue
+
+        ranqueadas = []
+        for idx, opcao in enumerate(opcoes):
+            palavras_op = {
+                _normalizar_token_pt(p)
+                for p in re.findall(r"[a-z0-9]{2,}", _normalizar_mes(opcao))
+            }
+            score = len(tokens_usuario.intersection(palavras_op)) if tokens_usuario else 0
+            ranqueadas.append((score, -idx, opcao))
+
+        ranqueadas.sort(reverse=True)
+        com_match = [op for score, _, op in ranqueadas if score > 0][:_MAX_OPCOES_POR_FILTRO_LLM]
+        if com_match:
+            selecionadas[chave] = com_match
+        else:
+            selecionadas[chave] = list(opcoes[:6])
+
+    while len(json.dumps(selecionadas, ensure_ascii=False, separators=(",", ":"))) > _MAX_CHARS_OPCOES_LLM:
+        maior_chave = max(selecionadas, key=lambda k: len(selecionadas[k]), default=None)
+        if maior_chave is None or len(selecionadas[maior_chave]) <= 4:
+            break
+        novo_limite = max(4, len(selecionadas[maior_chave]) // 2)
+        selecionadas[maior_chave] = selecionadas[maior_chave][:novo_limite]
+
+    return selecionadas
 
 
 def _parse_valor_monetario(valor: str, escala: str | None) -> float | None:
@@ -455,19 +569,15 @@ class AIFilterInterpreter:
             else None
         )
 
-        filtro_valor = _resolver_filtro_valor_venda(texto_usuario)
-        if filtro_valor is not None:
-            resultado: dict[str, list[str] | dict[str, str | float] | None] = {
-                "valor_venda": filtro_valor
-            }
-            if meses_deterministicos is not None:
-                resultado["mes"] = meses_deterministicos
-            return resultado
-
         resultado_deterministico: dict[
             str,
             list[str] | dict[str, str | float] | None,
         ] = {}
+
+        filtro_valor = _resolver_filtro_valor_venda(texto_usuario)
+        if filtro_valor is not None:
+            resultado_deterministico["valor_venda"] = filtro_valor
+
         filtro_produtos = _resolver_filtro_produto(
             texto_usuario,
             opcoes_por_filtro.get("produto", []),
@@ -475,19 +585,17 @@ class AIFilterInterpreter:
         if filtro_produtos:
             resultado_deterministico["produto"] = filtro_produtos
 
-        filtro_categoria = _resolver_opcoes_mencionadas(
-            texto_usuario,
-            opcoes_por_filtro.get("categoria", []),
-        )
-        if filtro_categoria:
-            resultado_deterministico["categoria"] = filtro_categoria
-
-        filtro_vendedor = _resolver_opcoes_mencionadas(
-            texto_usuario,
-            opcoes_por_filtro.get("vendedor", []),
-        )
-        if filtro_vendedor:
-            resultado_deterministico["vendedor"] = filtro_vendedor
+        for chave_entidade in ("categoria", "vendedor", "localidade", "forma_pagamento", "cliente"):
+            opcoes_entidade = opcoes_por_filtro.get(chave_entidade, [])
+            if not opcoes_entidade:
+                continue
+            correspondencias = _resolver_opcoes_mencionadas(
+                texto_usuario,
+                opcoes_entidade,
+                permitir_token_unico=True,
+            )
+            if correspondencias:
+                resultado_deterministico[chave_entidade] = correspondencias
 
         resultado_deterministico.update(
             _resolver_filtros_atributo(texto_usuario, opcoes_por_filtro)
@@ -507,8 +615,9 @@ class AIFilterInterpreter:
 
         llm = self._get_llm()
 
-        # Monta a representação das opções disponíveis e contexto temporal para o prompt
-        opcoes_str = json.dumps(opcoes_por_filtro, ensure_ascii=False, indent=2)
+        # Monta a representação compacta das opções disponíveis e contexto temporal para o prompt
+        opcoes_compactas = _preparar_opcoes_para_llm(texto_usuario, opcoes_por_filtro)
+        opcoes_str = json.dumps(opcoes_compactas, ensure_ascii=False, separators=(",", ":"))
 
         mes_atual_fmt = _mes_ano_formatado(agora.year, agora.month)
         if agora.month == 1:
@@ -540,9 +649,9 @@ REGRAS:
 7. Para meses, use o formato exato das opções (ex: "jan/2026"), nunca invente valores fora da lista.
 8. Para limite numérico do valor da venda, use "valor_venda" como um objeto com "operator" (<, <=, > ou >=) e "value" numérico.
 9. Se o usuário pedir uma marca, use "categoria" quando ela aparecer nessa lista; se a marca estiver nos nomes, selecione todos os produtos correspondentes.
-10. Para características do item, use a chave "atributo:<nome>" correspondente (por exemplo, "atributo:ano_modelo").
+10. Para características do item, use a chave "atributo:<nome>" correspondente (por exemplo, "atributo:ano_modelo" ou "atributo:status").
 11. Se o usuário pedir ano/modelo ou ano de fabricação, filtre a característica de ano/modelo correspondente.
-12. Para pedido com vendedor específico, selecione somente o nome exato citado. Se o usuário não pedir vários vendedores, não selecione mais de um.
+12. Para vendedor, localidade, forma de pagamento ou cliente específico, use as chaves "vendedor", "localidade", "forma_pagamento" ou "cliente" com o valor exato da lista. Se o usuário não pedir vários, selecione somente o citado.
 
 EXEMPLOS:
 Usuário: "mostra só o mês de outubro"

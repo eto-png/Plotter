@@ -81,6 +81,17 @@ class DashboardController:
             "group_by": "",
             "order_by": "loc.nm_localidade ASC",
         },
+        "cliente": {
+            "query_base": (
+                "SELECT DISTINCT v.nm_cliente "
+                "FROM venda v "
+                "JOIN lista_produtos lp ON v.cd_venda = lp.cd_venda "
+                "JOIN produto p ON lp.cd_produto = p.cd_produto "
+                "WHERE v.nm_cliente IS NOT NULL AND TRIM(v.nm_cliente) != ''"
+            ),
+            "group_by": "",
+            "order_by": "v.nm_cliente ASC",
+        },
     }
 
     def __init__(self, banco: BancoOperacoes):

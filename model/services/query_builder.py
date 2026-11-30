@@ -149,6 +149,18 @@ class QueryBuilder:
         self._parametros.extend(localidades)
         return self
 
+    def adicionar_filtro_cliente(
+        self,
+        clientes: list[str],
+        ignorar_vazio: bool = False,
+    ) -> "QueryBuilder":
+        """Filtra vendas pelo nome do cliente armazenado em venda.nm_cliente."""
+        return self.adicionar_filtro_in(
+            "v.nm_cliente",
+            clientes,
+            ignorar_vazio=ignorar_vazio,
+        )
+
     def adicionar_filtro_atributo_item(
         self,
         nome_atributo: str,
@@ -244,6 +256,13 @@ class QueryBuilder:
         if ignorar != "localidade" and localidades is not None:
             self.adicionar_filtro_localidade(
                 localidades,
+                ignorar_vazio=modo_opcoes
+            )
+
+        clientes = self._obter_lista_filtro(estado_filtros, "cliente")
+        if ignorar != "cliente" and clientes is not None:
+            self.adicionar_filtro_cliente(
+                clientes,
                 ignorar_vazio=modo_opcoes
             )
 
