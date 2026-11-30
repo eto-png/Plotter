@@ -13,6 +13,8 @@ class DashboardController:
     todos os widgets registrados a partir de seus respectivos QueryBuilders.
     """
 
+    MESES_PADRAO_EXIBIDOS = 12
+
     _QUERIES_FILTRO_PADRAO = {
         "mes": {
             "query_base": (
@@ -196,7 +198,15 @@ class DashboardController:
                 sql, params = qb.construir()
                 linhas = self.banco.executar_select(sql, params)
                 opcoes = self._extrair_opcoes_filtro(chave, linhas)
-                card_filtro.popular_filtro(opcoes)
+                if chave == "mes" and len(opcoes) > self.MESES_PADRAO_EXIBIDOS:
+                    # As opções vêm em ordem cronológica crescente; mantém todos
+                    # os meses no filtro, mas inicia com os 12 mais recentes marcados.
+                    card_filtro.popular_filtro(
+                        opcoes,
+                        manter_selecao=opcoes[-self.MESES_PADRAO_EXIBIDOS :],
+                    )
+                else:
+                    card_filtro.popular_filtro(opcoes)
 
             estado_atual = self._obter_estado_filtros()
             self._atualizar_graficos(estado_atual)

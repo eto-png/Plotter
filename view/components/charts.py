@@ -196,7 +196,7 @@ class LinhaDoTempo(BaseGrafico):
         margin_left = 100
         margin_right = 50
         margin_top = 65
-        margin_bottom = 45
+        margin_bottom = 50
 
         plot_width = rect.width() - margin_left - margin_right #largura da tela desenhavel
         plot_height = rect.height() - margin_top - margin_bottom #altura da tela desenhavel
@@ -215,6 +215,7 @@ class LinhaDoTempo(BaseGrafico):
         # Caneta pontilhada/traçada para as linhas de fundo
         pen_grid = QPen(QColor(tema.TEXTO_SECUNDARIO), 1, Qt.PenStyle.DotLine)
         font_y_labels = QFont(fonte_principal, _tamanho_fonte(self, 9))
+        caixas_eixo_y = []
 
         for i in range(num_linhas + 1):
             valor_nivel = min_val + (i * passo_valor)
@@ -231,6 +232,7 @@ class LinhaDoTempo(BaseGrafico):
             painter.setPen(tema.TEXTO_SECUNDARIO)
             rotulo_y = _rotulo_numerico(valor_nivel, self.monetario)
             box_rotulo_y = QRectF(4, y_linha - 10, margin_left - 14, 20)
+            caixas_eixo_y.append(box_rotulo_y)
             painter.setFont(_fonte_que_cabe(rotulo_y, font_y_labels, box_rotulo_y.width(), box_rotulo_y.height()))
             painter.drawText(
                 box_rotulo_y, 
@@ -301,28 +303,80 @@ class LinhaDoTempo(BaseGrafico):
         painter.setPen(pen_axis)
         painter.drawLine(margin_left, y_baseline, rect.width() - margin_right, y_baseline)
 
-        #rotulos
-        font_labels = QFont(fonte_principal, _tamanho_fonte(self, 9))
+        # Rótulos do eixo X: reduz a frequência quando não há largura para todos.
+        font_labels = QFont(fonte_principal, min(_tamanho_fonte(self, 9), 10))
         font_values = QFont(fonte_principal, _tamanho_fonte(self, 9))
+        metricas_meses = QFontMetrics(font_labels)
+        rotulos_mes = []
+        for _, _, mes, _ in points:
+            partes_mes = str(mes).split("/", 1)
+            if len(partes_mes) == 2:
+                nome_mes, ano = partes_mes
+                rotulos_mes.append(f"{nome_mes[:3]}\n{ano}")
+            else:
+                rotulos_mes.append(str(mes))
+        largura_maxima_mes = max(
+            (
+                max(
+                    metricas_meses.horizontalAdvance(linha)
+                    for linha in (rotulo.splitlines() or [rotulo])
+                )
+                for rotulo in rotulos_mes
+            ),
+            default=0,
+        )
+        intervalo_meses = max(
+            1,
+            math.ceil((largura_maxima_mes + 10) / max(1.0, step_x)),
+        )
+        indices_meses = set(range(0, len(points), intervalo_meses))
+        ultimo_indice = len(points) - 1
+        if ultimo_indice not in indices_meses:
+            indice_anterior = max(indices_meses)
+            if (ultimo_indice - indice_anterior) * step_x < largura_maxima_mes + 10:
+                indices_meses.remove(indice_anterior)
+            indices_meses.add(ultimo_indice)
 
-        for i, (x, y, mes, val) in enumerate(points):
-            # 1. Nome do Mês (Eixo X)
-            painter.setFont(font_labels)
-            painter.setPen(tema.TEXTO_PRINCIPAL)
-            painter.drawText(QRectF(x - 35, y_baseline + 8, 70, 20), Qt.AlignmentFlag.AlignCenter, mes)
+        painter.setFont(font_labels)
+        painter.setPen(tema.TEXTO_PRINCIPAL)
+        altura_linha_mes = metricas_meses.height()
+        for indice in sorted(indices_meses):
+            x = points[indice][0]
+            linhas_rotulo = rotulos_mes[indice].splitlines() or [rotulos_mes[indice]]
+            if len(linhas_rotulo) >= 2:
+                painter.drawText(
+                    QRectF(
+                        x - largura_maxima_mes / 2,
+                        y_baseline + 3,
+                        largura_maxima_mes,
+                        altura_linha_mes,
+                    ),
+                    Qt.AlignmentFlag.AlignCenter,
+                    linhas_rotulo[0],
+                )
+                painter.drawText(
+                    QRectF(
+                        x - largura_maxima_mes / 2,
+                        y_baseline + 3 + altura_linha_mes - 2,
+                        largura_maxima_mes,
+                        altura_linha_mes,
+                    ),
+                    Qt.AlignmentFlag.AlignCenter,
+                    linhas_rotulo[1],
+                )
+            else:
+                painter.drawText(
+                    QRectF(x - largura_maxima_mes / 2, y_baseline + 3, largura_maxima_mes, altura_linha_mes),
+                    Qt.AlignmentFlag.AlignCenter,
+                    linhas_rotulo[0],
+                )
 
-            # 2. Verificação de tendência: próximo ponto é mais alto?
+        # Posiciona cada valor em uma área livre, evitando o eixo Y e os demais valores.
+        caixas_ocupadas = list(caixas_eixo_y)
+        for i, (x, y, _, val) in enumerate(points):
             proximo_mais_alto = (i < len(points) - 1) and (points[i + 1][3] > val)
-            
-            # Se o próximo ponto subir, coloca ABAIXO da bolinha (y + 12). 
-            # Caso contrário, coloca ACIMA da bolinha (y - 22).
-            y_text = y + 5 if proximo_mais_alto else y - 25
-
-            # 3. Desenho do Valor Numérico
-            painter.setPen(tema.TEXTO_PRINCIPAL)
             val_str = _rotulo_numerico(val, self.monetario)
-            largura_rotulo = min(140, max(70, step_x * 0.9))
-            x_rotulo = max(4, min(x - largura_rotulo / 2, rect.width() - largura_rotulo - 4))
+            largura_rotulo = min(120, max(64, step_x * 0.9))
             valor_quebrado = val_str.replace(" ", "\n", 1)
             largura_valor = QFontMetrics(font_values).horizontalAdvance(val_str)
             largura_segunda_linha = QFontMetrics(font_values).horizontalAdvance(valor_quebrado.splitlines()[-1])
@@ -331,14 +385,67 @@ class LinhaDoTempo(BaseGrafico):
                 and largura_segunda_linha <= largura_rotulo - 4
                 and QFontMetrics(font_values).height() * 2 <= 30
             )
-            if usar_quebra:
-                y_text = y + 5 if proximo_mais_alto else y - 35
-                caixa_valor = QRectF(x_rotulo, y_text, largura_rotulo, 32)
-                painter.setFont(font_values)
-                painter.drawText(caixa_valor, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, valor_quebrado)
+            altura_rotulo = 30 if usar_quebra else 20
+            largura_rotulo = min(
+                largura_rotulo,
+                max(64, rect.width() - margin_left - margin_right),
+            )
+            fonte_valor = (
+                font_values
+                if usar_quebra
+                else _fonte_que_cabe(val_str, font_values, largura_rotulo, altura_rotulo)
+            )
+            x_rotulo = max(
+                margin_left + 2,
+                min(x - largura_rotulo / 2, rect.width() - margin_right - largura_rotulo),
+            )
+
+            deslocamento = 5
+            passo_vertical = altura_rotulo + 5
+            candidatos_y = []
+            if proximo_mais_alto:
+                for nivel in range(8):
+                    candidatos_y.extend((y + deslocamento + nivel * passo_vertical,
+                                         y - deslocamento - altura_rotulo - nivel * passo_vertical))
             else:
-                caixa_valor = QRectF(x_rotulo, y_text, largura_rotulo, 20)
-                painter.setFont(_fonte_que_cabe(val_str, font_values, caixa_valor.width(), caixa_valor.height()))
+                for nivel in range(8):
+                    candidatos_y.extend((y - deslocamento - altura_rotulo - nivel * passo_vertical,
+                                         y + deslocamento + nivel * passo_vertical))
+
+            caixa_valor = None
+            topo_minimo = margin_top + 1
+            topo_maximo = y_baseline - altura_rotulo - 3
+            for y_text in candidatos_y:
+                if y_text < topo_minimo or y_text > topo_maximo:
+                    continue
+                candidata = QRectF(x_rotulo, y_text, largura_rotulo, altura_rotulo)
+                expandida = candidata.adjusted(-2, -2, 2, 2)
+                if any(expandida.intersects(ocupada) for ocupada in caixas_ocupadas):
+                    continue
+                caixa_valor = candidata
+                break
+
+            # Se o gráfico estiver tão denso que não há posição livre, omite este rótulo.
+            if caixa_valor is None:
+                continue
+
+            caixas_ocupadas.append(caixa_valor.adjusted(-2, -2, 2, 2))
+            painter.setPen(QPen(QColor(tema.DESTAQUE_PRINCIPAL), 1))
+            alinhado_com_ponto = abs(caixa_valor.center().x() - x) <= 2
+            if alinhado_com_ponto and caixa_valor.bottom() < y - 8:
+                painter.drawLine(int(x), int(y - 4), int(x), int(caixa_valor.bottom()))
+            elif alinhado_com_ponto and caixa_valor.top() > y + 8:
+                painter.drawLine(int(x), int(y + 4), int(x), int(caixa_valor.top()))
+
+            painter.setPen(tema.TEXTO_PRINCIPAL)
+            painter.setFont(fonte_valor)
+            if usar_quebra:
+                painter.drawText(
+                    caixa_valor,
+                    Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                    valor_quebrado,
+                )
+            else:
                 painter.drawText(caixa_valor, Qt.AlignmentFlag.AlignCenter, val_str)
 
         pen_axis = QPen(tema.TEXTO_PRINCIPAL)  # Cor sutil visível no tema escuro
