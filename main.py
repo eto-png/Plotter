@@ -17,7 +17,7 @@ from view.spreadsheet import SpreadsheetView
 from view.components.sidebar import Sidebar
 from view.components.titlebar import Titlebar
 
-from config.paths import IMAGES_DIR, FONTS_DIR, STYLE_PATH
+from config.paths import ICON_PATH, IMAGES_DIR, FONTS_DIR, STYLE_PATH
 from controller.ai_filter_thread import AIFilterThread
 from model.services.ai_filter_interpreter import AIFilterInterpreter
 from model.services.dashboard_exporter import (
@@ -25,10 +25,23 @@ from model.services.dashboard_exporter import (
     exportar_dashboard_pdf,
 )
 
+
+def configure_windows_app_id():
+    """Define a identidade usada pelo Windows para agrupar a aplicação na barra."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "TCC.Plotter"
+        )
+
+
 class Window(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
         self.setObjectName("mainWindow")
+        self.setWindowTitle("Plotter")
+        self.setWindowIcon(QtGui.QIcon(str(ICON_PATH)))
 
         # Instância única do interpreter de IA (mantém o modelo em memória entre chamadas)
         self._ai_interpreter = AIFilterInterpreter()
@@ -481,7 +494,9 @@ class Window(QtWidgets.QWidget):
             )
 
 if __name__ == "__main__":
+    configure_windows_app_id()
     app = QtWidgets.QApplication([])
+    app.setWindowIcon(QtGui.QIcon(str(ICON_PATH)))
     QtGui.QFontDatabase.addApplicationFont(f"{FONTS_DIR}/Poppins-Regular.ttf")
     QtGui.QFontDatabase.addApplicationFont(f"{FONTS_DIR}/Poppins-Bold.ttf")
 
