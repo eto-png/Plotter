@@ -5,6 +5,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 # visuais
 ASSETS_DIR = ROOT_DIR / "assets"
 IMAGES_DIR = ASSETS_DIR / "images"
+ICON_PATH = IMAGES_DIR / "icon plotter.png"
 FONTS_DIR = ASSETS_DIR / "fonts"
 STYLE_PATH = ASSETS_DIR / "style"
 
