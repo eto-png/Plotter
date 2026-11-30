@@ -2,6 +2,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFrame
 from PySide6.QtCore import Qt, Signal, QRectF, QSettings
 from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QPainterPath, QPalette
 
+from config.locales import languages, traduzir_rotulo_mes
 from view.components.colors import obter_tema
 
 class ItemMenuCustomizado(QWidget):
@@ -160,9 +161,10 @@ class DropdownMenu(QWidget):
         self.setFixedSize(180, 36)
         self.settings = QSettings("TCC", "Plotter")
         self.tema = obter_tema(str(self.settings.value("theme", "dark")))
+        self.lang_code = str(self.settings.value("language", "pt_BR"))
         self.fonte = "Poppins"
 
-        self.texto_exibido = "Todos"
+        self.texto_exibido = self._texto_interface("filter_all")
         self._is_hovered = False
 
         self.popup = None if self.oculto else MenuFlutuante(self.tema, parent=self)
@@ -170,6 +172,25 @@ class DropdownMenu(QWidget):
         self.itens_criados: dict[str, ItemMenuCustomizado] = {}
         self._opcoes: list[str] = []
         self.desmarcados: set[str] = set()
+        self.chave_filtro = ""
+
+    def _texto_interface(self, chave: str) -> str:
+        return languages.get(self.lang_code, languages["pt_BR"])[chave]
+
+    def atualizar_idioma(self, lang_code: str) -> None:
+        self.lang_code = lang_code
+        for opcao, item in self.itens_criados.items():
+            item.texto = self._rotulo_opcao(opcao)
+            item.update()
+        if self.item_selecionar_todos is not None:
+            self.item_selecionar_todos.texto = self._texto_interface("filter_select_all")
+            self.item_selecionar_todos.update()
+        self._atualizar_rotulo()
+
+    def _rotulo_opcao(self, opcao: str) -> str:
+        if self.chave_filtro == "mes":
+            return traduzir_rotulo_mes(opcao, self.lang_code)
+        return opcao
 
     def atualizar_cores_tema(self, nome_tema: str) -> None:
         self.tema = obter_tema(nome_tema)
@@ -224,13 +245,20 @@ class DropdownMenu(QWidget):
 
         if opcoes_unicas:
             self.item_selecionar_todos = ItemMenuCustomizado(
-                "Selecionar Todos", self.tema, self.fonte, negrito=True, parent=self.popup
+                self._texto_interface("filter_select_all"),
+                self.tema,
+                self.fonte,
+                negrito=True,
+                parent=self.popup,
             )
             self.item_selecionar_todos.toggled.connect(self._ao_alternar_todos)
             self.popup.layout_itens.addWidget(self.item_selecionar_todos)
 
         for opcao in opcoes_unicas:
-            item = ItemMenuCustomizado(opcao, self.tema, self.fonte, parent=self.popup)
+            item = ItemMenuCustomizado(
+                self._rotulo_opcao(opcao), self.tema, self.fonte, parent=self.popup
+            )
+            item.valor = opcao
             item.marcado = opcao not in self.desmarcados
             item.toggled.connect(lambda it=item: self._ao_alternar_item(it))
             self.popup.layout_itens.addWidget(item)
@@ -279,10 +307,11 @@ class DropdownMenu(QWidget):
         self._atualizar_rotulo()
 
     def _ao_alternar_item(self, item: ItemMenuCustomizado):
+        valor = getattr(item, "valor", item.texto)
         if item.marcado:
-            self.desmarcados.discard(item.texto)
+            self.desmarcados.discard(valor)
         else:
-            self.desmarcados.add(item.texto)
+            self.desmarcados.add(valor)
 
         self._avaliar_selecoes()
 
@@ -315,14 +344,14 @@ class DropdownMenu(QWidget):
                 self.item_selecionar_todos.update()
 
         if qtd_marcados == total and total > 0:
-            self.texto_exibido = "Todos"
+            self.texto_exibido = self._texto_interface("filter_all")
         elif total == 0 or qtd_marcados == 0:
-            self.texto_exibido = "Nenhum"
+            self.texto_exibido = self._texto_interface("filter_none")
         elif qtd_marcados == 1:
             unico = next(op for op, item in self.itens_criados.items() if item.marcado)
-            self.texto_exibido = unico
+            self.texto_exibido = self._rotulo_opcao(unico)
         else:
-            self.texto_exibido = f"{qtd_marcados} selecionados"
+            self.texto_exibido = self._texto_interface("filter_selected").format(count=qtd_marcados)
 
         self.update()
         return self.obter_selecionados()

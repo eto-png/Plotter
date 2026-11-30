@@ -1,11 +1,12 @@
 import json
 from PySide6 import QtCore, QtWidgets
 
+from config.locales import languages, traduzir_rotulo_dashboard
 from config.paths import SCHEMA_DIR
 from controller.dashboard_controller import DashboardController
 from model.database.banco import BancoOperacoes
 from model.services.dashboard_builder import DashboardBuilder
-from view.components.charts import CardFiltro, CardTitulo, CardKPI, LinhaDoTempo
+from view.components.charts import BaseGrafico, CardFiltro, CardTitulo, CardKPI, LinhaDoTempo
 
 
 class Dashboard(QtWidgets.QWidget):
@@ -21,6 +22,10 @@ class Dashboard(QtWidgets.QWidget):
         self.layout_data: dict | None = None
         self._filtros_ocultos: list[CardFiltro] = []
         self.nome_dashboard_atual: str | None = None
+        self._lang_code = str(QtCore.QSettings("TCC", "Plotter").value("language", "pt_BR"))
+        self._nome_exibicao_dashboard: str | None = None
+        self._nome_perfil_dashboard = DashboardBuilder.FALLBACK_PERFIL
+        self._card_titulo_dashboard: CardTitulo | None = None
 
         layout_raiz = QtWidgets.QVBoxLayout(self)
         layout_raiz.setContentsMargins(0, 0, 0, 0)
@@ -113,8 +118,10 @@ class Dashboard(QtWidgets.QWidget):
         # Cabeçalho: título na área principal e filtros na coluna lateral.
         nome_exibicao = self._ler_nome_exibicao_schema(nome_dashboard)
         nome_perfil = builder.template.get("nome", perfil)
-        titulo = f"Dashboard de {nome_exibicao or nome_perfil}"
-        card_titulo = CardTitulo(self.container, titulo)
+        self._nome_exibicao_dashboard = nome_exibicao
+        self._nome_perfil_dashboard = nome_perfil
+        card_titulo = CardTitulo(self.container, "")
+        self._card_titulo_dashboard = card_titulo
         card_titulo.setMinimumHeight(86)
         card_titulo.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding,
@@ -169,5 +176,21 @@ class Dashboard(QtWidgets.QWidget):
                 coluna = indice * 12 // qtd_graficos
                 proxima_coluna = (indice + 1) * 12 // qtd_graficos
                 self.grid_layout.addWidget(widget, 2, coluna, 1, proxima_coluna - coluna)
+        self.retranslate(self._lang_code)
         self.controller.carregar_dashboard()
         return self.layout_data
+
+    def retranslate(self, lang_code: str) -> None:
+        """Atualiza apenas os rótulos da interface, preservando os dados e filtros."""
+        self._lang_code = lang_code
+        for widget in self.container.findChildren(BaseGrafico):
+            widget.atualizar_idioma(lang_code)
+
+        if self._card_titulo_dashboard is not None:
+            nome = self._nome_exibicao_dashboard or traduzir_rotulo_dashboard(
+                self._nome_perfil_dashboard,
+                lang_code,
+            )
+            prefixo = languages.get(lang_code, languages["pt_BR"])["dashboard_prefix"]
+            self._card_titulo_dashboard.titulo_dashboard = f"{prefixo} {nome}"
+            self._card_titulo_dashboard.update()

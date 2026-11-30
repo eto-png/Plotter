@@ -16,6 +16,14 @@ languages = {
     "menu_pdf": "Exportar como .PDF",
     "menu_jpg": "Exportar como .JPG",
     "menu_placeholder": "Peça um filtro para a I.A.",
+    "dashboard_prefix": "Dashboard de",
+    "filter_all": "Todos",
+    "filter_select_all": "Selecionar Todos",
+    "filter_none": "Nenhum",
+    "filter_selected": "{count} selecionados",
+    "chart_no_data": "Nenhum dado encontrado para os filtros selecionados",
+    "dashboard_labels": {},
+    "month_abbreviations": {},
 
     #Configurações da home
     "home_title": "Bem vindo ao Plotter!",
@@ -84,6 +92,73 @@ languages = {
       "menu_pdf": "Export as .PDF",
       "menu_jpg": "Export as .JPG",
       "menu_placeholder": "Request a filter for the AI.",
+      "dashboard_prefix": "Dashboard for",
+      "filter_all": "All",
+      "filter_select_all": "Select All",
+      "filter_none": "None",
+      "filter_selected": "{count} selected",
+      "chart_no_data": "No data found for the selected filters",
+      "month_abbreviations": {
+        "jan": "Jan",
+        "fev": "Feb",
+        "mar": "Mar",
+        "abr": "Apr",
+        "mai": "May",
+        "jun": "Jun",
+        "jul": "Jul",
+        "ago": "Aug",
+        "set": "Sep",
+        "out": "Oct",
+        "nov": "Nov",
+        "dez": "Dec"
+      },
+      "dashboard_labels": {
+        "Varejo de Giro Rápido": "Fast-Moving Retail",
+        "Atacado, Construção e Pedidos Compostos": "Wholesale, Construction & Bundled Orders",
+        "Bens Únicos e Alto Valor": "Unique and High-Value Goods",
+        "Varejo de Grade, Moda e Margem": "Assortment, Fashion & Margin Retail",
+        "Período": "Period",
+        "Filtro: Mês": "Filter: Month",
+        "Categoria": "Category",
+        "Produto": "Product",
+        "Localidade": "Location",
+        "Material / Produto": "Material / Product",
+        "Forma de Pagamento": "Payment Method",
+        "Marca / Categoria": "Brand / Category",
+        "Bem / Produto": "Item / Product",
+        "Atributos do Item": "Item Attributes",
+        "Vendedor": "Seller",
+        "Atributos / Marca": "Attributes / Brand",
+        "Tipo de Peça": "Item Type",
+        "Faturamento Total": "Total Revenue",
+        "Ticket Médio": "Average Sale",
+        "Itens Vendidos": "Items Sold",
+        "Faturamento Líquido": "Net Revenue",
+        "Descontos Concedidos": "Discounts Granted",
+        "Volume Total de Itens": "Total Item Volume",
+        "Ticket Médio por Pedido": "Average Order Value",
+        "Unidades Negociadas": "Units Sold",
+        "Lucro Bruto": "Gross Profit",
+        "Margem Média": "Average Margin",
+        "Peças Vendidas": "Units Sold",
+        "Evolução do Faturamento": "Revenue Over Time",
+        "Top 5 Produtos Mais Vendidos": "Top 5 Best-Selling Products",
+        "Faturamento por Categoria": "Revenue by Category",
+        "Top 5 Materiais de Maior Receita": "Top 5 Materials by Revenue",
+        "Vendas por Localidade": "Sales by Location",
+        "Receita por Categoria": "Revenue by Category",
+        "Faturamento por Marca / Categoria": "Revenue by Brand / Category",
+        "Desempenho por Vendedor": "Sales by Seller",
+        "Distribuição por Pagamento": "Payment Distribution",
+        "Top 5 Produtos por Receita": "Top 5 Products by Revenue",
+        "Mix por Atributo / Marca": "Mix by Attribute / Brand",
+        "Top 5 Produtos": "Top 5 Products",
+        "Faturamento": "Revenue",
+        "Vendas": "Sales",
+        "Receita": "Revenue",
+        "Forma de pagamento": "Payment Method",
+        "Cliente": "Customer"
+      },
   
       #Configurações da home
       "home_title": "Welcome to the Plotter!",
@@ -136,3 +211,49 @@ languages = {
       ]
     }
 }
+
+
+def traduzir_rotulo_dashboard(texto: str, lang_code: str) -> str:
+  """Traduz rótulos conhecidos da interface sem alterar valores da planilha."""
+  idioma = languages.get(lang_code, languages["pt_BR"])
+  traducoes = idioma.get("dashboard_labels", {})
+  chave = str(texto).strip()
+  if chave in traducoes:
+    return traducoes[chave]
+
+  traducoes_casefold = {origem.casefold(): destino for origem, destino in traducoes.items()}
+  chave_casefold = chave.casefold()
+  if chave_casefold in traducoes_casefold:
+    return traducoes_casefold[chave_casefold]
+
+  for base in sorted(traducoes, key=len, reverse=True):
+    prefixo = f"{base} por "
+    if not chave_casefold.startswith(prefixo.casefold()):
+      continue
+    dimensao = chave[len(prefixo):].strip()
+    dimensao_traduzida = traducoes_casefold.get(dimensao.casefold())
+    if dimensao_traduzida:
+      return f"{traducoes[base]} by {dimensao_traduzida}"
+
+  separador = " por "
+  if separador in chave_casefold:
+    indice = chave_casefold.index(separador)
+    esquerda = chave[:indice].strip()
+    direita = chave[indice + len(separador):].strip()
+    esquerda_traduzida = traducoes_casefold.get(esquerda.casefold())
+    direita_traduzida = traducoes_casefold.get(direita.casefold())
+    if esquerda_traduzida and direita_traduzida:
+      return f"{esquerda_traduzida} by {direita_traduzida}"
+
+  return chave
+
+
+def traduzir_rotulo_mes(texto: str, lang_code: str) -> str:
+  """Localiza a abreviação do mês sem alterar o valor de data usado no filtro."""
+  chave = str(texto)
+  partes = chave.split("/", 1)
+  if len(partes) != 2:
+    return chave
+  meses = languages.get(lang_code, languages["pt_BR"]).get("month_abbreviations", {})
+  mes = meses.get(partes[0].strip().casefold())
+  return f"{mes}/{partes[1]}" if mes else chave

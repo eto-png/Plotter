@@ -253,6 +253,7 @@ class Window(QtWidgets.QWidget):
         self.settingsPage.retranslate(lang_code)
         self.homePage.retranslate(lang_code)
         self.loadingPage.retranslate(lang_code)
+        self.dashboardPage.retranslate(lang_code)
 
     def start_loading(self, file_path: str):
         print(f"[App] Planilha selecionada: {file_path}")

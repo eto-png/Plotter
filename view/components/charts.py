@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Qt, QRectF, QSettings, Property, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QLinearGradient, QFont, QPainterPath, QFontDatabase, QFontMetrics
 
+from config.locales import languages, traduzir_rotulo_dashboard, traduzir_rotulo_mes
 from view.components.colors import obter_tema
 from view.components.interactives import DropdownMenu
 
@@ -82,7 +83,9 @@ class BaseGrafico(QWidget):
         super().__init__(parent)
         self.settings = QSettings("TCC", "Plotter")
         self.tema = obter_tema(str(self.settings.value("theme", "dark")))
-        self.titulo = titulo
+        self.lang_code = str(self.settings.value("language", "pt_BR"))
+        self.titulo_original = str(titulo or "")
+        self.titulo = traduzir_rotulo_dashboard(self.titulo_original, self.lang_code)
         self.fonte = "Poppins"
         self.dados = dados or []
         self.formatador = formatador
@@ -94,6 +97,11 @@ class BaseGrafico(QWidget):
 
     def atualizar_cores_tema(self, nome_tema: str) -> None:
         self.tema = obter_tema(nome_tema)
+        self.update()
+
+    def atualizar_idioma(self, lang_code: str) -> None:
+        self.lang_code = lang_code
+        self.titulo = traduzir_rotulo_dashboard(self.titulo_original, lang_code)
         self.update()
 
     # --- DEFINIÇÃO DA PROPRIEDADE DE ANIMAÇÃO ---
@@ -264,7 +272,7 @@ class LinhaDoTempo(BaseGrafico):
             painter.drawText(
                 QRectF(margin_left, margin_top, plot_width, plot_height),
                 Qt.AlignmentFlag.AlignCenter,
-                "Nenhum dado encontrado para os filtros selecionados"
+                languages.get(self.lang_code, languages["pt_BR"])["chart_no_data"],
             )
             painter.end()
             return
@@ -313,7 +321,7 @@ class LinhaDoTempo(BaseGrafico):
         metricas_meses = QFontMetrics(font_labels)
         rotulos_mes = []
         for _, _, mes, _ in points:
-            partes_mes = str(mes).split("/", 1)
+            partes_mes = traduzir_rotulo_mes(str(mes), self.lang_code).split("/", 1)
             if len(partes_mes) == 2:
                 nome_mes, ano = partes_mes
                 rotulos_mes.append(f"{nome_mes[:3]}\n{ano}")
@@ -1100,11 +1108,14 @@ class CardFiltro(BaseGrafico):
         super().__init__(parent, dados, titulo)
         self.chave_filtro = chave_filtro
         self.oculto = oculto
+        if self.chave_filtro.startswith("atributo:"):
+            self.titulo = self.titulo_original
 
         self.setMinimumSize(250, 110)
         self.resize(260, 120)
 
         self.btn_filtro = DropdownMenu(self, oculto=oculto)
+        self.btn_filtro.chave_filtro = chave_filtro
 
     def popular_filtro(self, lista_opcoes: list[str], manter_selecao: list[str] | None = None):
         """Popula ou atualiza as opções do dropdown preservando seleções no cascateamento."""
@@ -1142,6 +1153,14 @@ class CardFiltro(BaseGrafico):
 
     def paintEvent(self, event):
         super().paintEvent(event)
+
+    def atualizar_idioma(self, lang_code: str) -> None:
+        if self.chave_filtro.startswith("atributo:"):
+            self.lang_code = lang_code
+            self.update()
+        else:
+            super().atualizar_idioma(lang_code)
+        self.btn_filtro.atualizar_idioma(lang_code)
 
 
 class CardTitulo(QWidget):
