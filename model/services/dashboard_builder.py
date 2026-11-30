@@ -28,15 +28,27 @@ class DashboardBuilder:
     }
 
     _QUERIES_DISPONIBILIDADE = {
+        "mes": "SELECT COUNT(*) FROM venda WHERE dt_venda IS NOT NULL AND TRIM(CAST(dt_venda AS TEXT)) != ''",
         "vendedor": "SELECT COUNT(*) FROM vendedor",
         "localidade": "SELECT COUNT(*) FROM localidade",
         "categoria": "SELECT COUNT(*) FROM categoria",
         "forma_pagamento": "SELECT COUNT(*) FROM forma_pagamento",
         "produto": "SELECT COUNT(*) FROM produto",
+        "cliente": "SELECT COUNT(*) FROM venda WHERE nm_cliente IS NOT NULL AND TRIM(nm_cliente) != ''",
         "atributo_item_venda": "SELECT COUNT(*) FROM atributo_item_venda",
         "produto.vl_custo": "SELECT COUNT(*) FROM produto WHERE vl_custo IS NOT NULL AND vl_custo > 0",
         "venda.vl_desconto": "SELECT COUNT(*) FROM venda WHERE vl_desconto IS NOT NULL AND vl_desconto > 0",
     }
+
+    _FILTROS_IA_DISPONIVEIS = (
+        {"chave": "mes", "titulo": "Período", "requer_tabela": "mes"},
+        {"chave": "categoria", "titulo": "Categoria", "requer_tabela": "categoria"},
+        {"chave": "produto", "titulo": "Produto", "requer_tabela": "produto"},
+        {"chave": "forma_pagamento", "titulo": "Forma de Pagamento", "requer_tabela": "forma_pagamento"},
+        {"chave": "vendedor", "titulo": "Vendedor", "requer_tabela": "vendedor"},
+        {"chave": "localidade", "titulo": "Localidade", "requer_tabela": "localidade"},
+        {"chave": "cliente", "titulo": "Cliente", "requer_tabela": "cliente"},
+    )
 
     def __init__(self, perfil_id: str, banco: BancoOperacoes):
         self.perfil_id = perfil_id or self.FALLBACK_PERFIL
@@ -106,12 +118,80 @@ class DashboardBuilder:
             return formatar_coluna_mes
         return None
 
+    def _instanciar_e_registrar_filtro(
+        self,
+        controller: DashboardController,
+        parent_view,
+        titulo: str,
+        chave: str,
+        visivel: bool,
+        filtros_visiveis: list[CardFiltro],
+        filtros_ocultos: list[CardFiltro],
+        chaves_registradas: set[str],
+    ) -> None:
+        if chave in chaves_registradas:
+            return
+        card_filtro = CardFiltro(
+            parent=parent_view,
+            titulo=titulo,
+            chave_filtro=chave,
+            oculto=not visivel,
+        )
+        controller.registrar_filtro(card_filtro)
+        chaves_registradas.add(chave)
+        if visivel:
+            filtros_visiveis.append(card_filtro)
+        else:
+            # Mantém filtros acessíveis à IA sem exibi-los no layout do dashboard.
+            card_filtro.hide()
+            filtros_ocultos.append(card_filtro)
+
+    def _registrar_atributos_item(
+        self,
+        controller: DashboardController,
+        parent_view,
+        visivel: bool,
+        filtros_visiveis: list[CardFiltro],
+        filtros_ocultos: list[CardFiltro],
+        chaves_registradas: set[str],
+    ) -> None:
+        self.banco.conectar()
+        try:
+            atributos = self.banco.executar_select(
+                """
+                SELECT nm_atributo
+                FROM atributo_item_venda
+                GROUP BY nm_atributo
+                HAVING COUNT(DISTINCT vl_atributo) BETWEEN 2 AND 150
+                ORDER BY nm_atributo
+                """
+            ) or []
+        finally:
+            self.banco.desconectar()
+
+        for (nome_atributo,) in atributos:
+            chave = f"atributo:{nome_atributo}"
+            titulo = str(nome_atributo).replace("_", " ").strip().title()
+            self._instanciar_e_registrar_filtro(
+                controller=controller,
+                parent_view=parent_view,
+                titulo=titulo,
+                chave=chave,
+                visivel=visivel,
+                filtros_visiveis=filtros_visiveis,
+                filtros_ocultos=filtros_ocultos,
+                chaves_registradas=chaves_registradas,
+            )
+
     def construir(self, controller: DashboardController, parent_view=None) -> dict:
         """Constrói filtros e widgets em memória, registra no controller e retorna o grid."""
         disponibilidade = self._inspecionar_banco()
 
         filtros_instanciados: list[CardFiltro] = []
         filtros_ocultos: list[CardFiltro] = []
+        chaves_registradas: set[str] = set()
+        atributos_registrados = False
+
         for filtro_def in self.template.get("filtros", []):
             requer = filtro_def.get("requer_tabela")
             if requer is not None and not disponibilidade.get(requer, False):
@@ -119,48 +199,57 @@ class DashboardBuilder:
 
             visivel = filtro_def.get("visivel", True)
             if filtro_def.get("dinamico") == "atributos_item":
-                self.banco.conectar()
-                try:
-                    atributos = self.banco.executar_select(
-                        """
-                        SELECT nm_atributo
-                        FROM atributo_item_venda
-                        GROUP BY nm_atributo
-                        HAVING COUNT(DISTINCT vl_atributo) BETWEEN 2 AND 150
-                        ORDER BY nm_atributo
-                        """
-                    ) or []
-                finally:
-                    self.banco.desconectar()
-                for (nome_atributo,) in atributos:
-                    chave = f"atributo:{nome_atributo}"
-                    titulo = str(nome_atributo).replace("_", " ").strip().title()
-                    card_filtro = CardFiltro(
-                        parent=parent_view,
-                        titulo=titulo,
-                        chave_filtro=chave,
-                    )
-                    controller.registrar_filtro(card_filtro)
-                    if visivel:
-                        filtros_instanciados.append(card_filtro)
-                    else:
-                        # A IA ainda usa estes controles para consultar opções e guardar seleções.
-                        card_filtro.hide()
-                        filtros_ocultos.append(card_filtro)
+                atributos_registrados = True
+                self._registrar_atributos_item(
+                    controller=controller,
+                    parent_view=parent_view,
+                    visivel=visivel,
+                    filtros_visiveis=filtros_instanciados,
+                    filtros_ocultos=filtros_ocultos,
+                    chaves_registradas=chaves_registradas,
+                )
                 continue
 
-            card_filtro = CardFiltro(
-                parent=parent_view,
+            self._instanciar_e_registrar_filtro(
+                controller=controller,
+                parent_view=parent_view,
                 titulo=filtro_def["titulo"],
-                chave_filtro=filtro_def["chave"],
+                chave=filtro_def["chave"],
+                visivel=visivel,
+                filtros_visiveis=filtros_instanciados,
+                filtros_ocultos=filtros_ocultos,
+                chaves_registradas=chaves_registradas,
             )
-            controller.registrar_filtro(card_filtro)
-            if visivel:
-                filtros_instanciados.append(card_filtro)
-            else:
-                # Mantém filtros acessíveis à IA sem exibi-los no dashboard.
-                card_filtro.hide()
-                filtros_ocultos.append(card_filtro)
+
+        # Registra como ocultas as demais dimensões com dados no .db para que o chat de IA
+        # consiga filtrar por qualquer entidade da planilha sem alterar o layout visível.
+        for filtro_ia in self._FILTROS_IA_DISPONIVEIS:
+            chave = filtro_ia["chave"]
+            if chave in chaves_registradas:
+                continue
+            requer = filtro_ia["requer_tabela"]
+            if not disponibilidade.get(requer, False):
+                continue
+            self._instanciar_e_registrar_filtro(
+                controller=controller,
+                parent_view=parent_view,
+                titulo=filtro_ia["titulo"],
+                chave=chave,
+                visivel=False,
+                filtros_visiveis=filtros_instanciados,
+                filtros_ocultos=filtros_ocultos,
+                chaves_registradas=chaves_registradas,
+            )
+
+        if not atributos_registrados and disponibilidade.get("atributo_item_venda", False):
+            self._registrar_atributos_item(
+                controller=controller,
+                parent_view=parent_view,
+                visivel=False,
+                filtros_visiveis=filtros_instanciados,
+                filtros_ocultos=filtros_ocultos,
+                chaves_registradas=chaves_registradas,
+            )
 
         widgets_ativos = self._resolver_widgets(disponibilidade)
         itens_grid: list[dict] = []

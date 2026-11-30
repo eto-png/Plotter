@@ -285,7 +285,7 @@ class Window(QtWidgets.QWidget):
 
         controller = self.dashboardPage.controller
 
-        # Monta o dicionário de opções disponíveis em cada filtro
+        # Monta o dicionário de opções disponíveis em cada filtro (visíveis e ocultos)
         opcoes_por_filtro: dict[str, list[str]] = {}
         for chave, (card_filtro, _) in controller._filtros.items():
             # obter_selecionados() retorna None (todos) ou lista; precisamos
@@ -296,8 +296,10 @@ class Window(QtWidgets.QWidget):
                 opcoes_por_filtro[chave] = opcoes
 
         if not opcoes_por_filtro:
-            self.sidebar.set_ai_feedback("Nenhum filtro disponível no dashboard.")
-            return
+            if not controller._filtros and controller._filtro_valor_venda is None:
+                self.sidebar.set_ai_feedback("Nenhum filtro disponível no dashboard.")
+                return
+            opcoes_por_filtro = {chave: [] for chave in controller._filtros}
 
         if self._ai_thread is not None and self._ai_thread.isRunning():
             return
@@ -347,6 +349,19 @@ class Window(QtWidgets.QWidget):
 
         # Feedback textual resumido
         if resultado:
+            if all(valor is None for valor in resultado.values()):
+                self.sidebar.set_ai_feedback("Filtros limpos.")
+                return
+
+            nomes_filtros = {
+                "mes": "Período",
+                "categoria": "Categoria",
+                "produto": "Produto",
+                "forma_pagamento": "Pagamento",
+                "vendedor": "Vendedor",
+                "localidade": "Localidade",
+                "cliente": "Cliente",
+            }
             partes = []
             for chave, valores in resultado.items():
                 if chave == "valor_venda":
@@ -370,14 +385,14 @@ class Window(QtWidgets.QWidget):
                         partes.append("Filtro de valor de venda removido")
                     continue
 
+                nome_filtro = (
+                    chave.partition(":")[2].replace("_", " ").title()
+                    if chave.startswith("atributo:")
+                    else nomes_filtros.get(chave, chave)
+                )
                 if valores is None:
-                    partes.append(f"{chave}: todos")
+                    partes.append(f"{nome_filtro}: todos")
                 else:
-                    nome_filtro = (
-                        chave.partition(":")[2].replace("_", " ").title()
-                        if chave.startswith("atributo:")
-                        else chave
-                    )
                     partes.append(f"{nome_filtro}: {', '.join(valores)}")
             self.sidebar.set_ai_feedback(" | ".join(partes))
         else:
