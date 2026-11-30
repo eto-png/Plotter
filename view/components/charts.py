@@ -691,12 +691,82 @@ class Pizza(BaseGrafico):
         # Um pouco mais largo que os KPIs para acomodar a pizza à esquerda e a legenda à direita
         self.setMinimumSize(280, 220)
         self.resize(500, 320)
+        self.setMouseTracking(True)
+        self._deslocamento_legenda = 0.0
+        self._viewport_legenda = QRectF()
+        self._trilho_legenda = QRectF()
+        self._thumb_legenda = QRectF()
+        self._max_scroll_legenda = 0.0
+        self._arrastando_scroll_legenda = False
+        self._posicao_arrasto_legenda = 0.0
+
+    def wheelEvent(self, event):
+        if (
+            self._max_scroll_legenda > 0
+            and self._viewport_legenda.contains(event.position())
+        ):
+            delta = event.angleDelta().y()
+            if delta:
+                self._deslocamento_legenda = min(
+                    self._max_scroll_legenda,
+                    max(0.0, self._deslocamento_legenda - (delta / 120) * 28),
+                )
+                self.update()
+                event.accept()
+                return
+        super().wheelEvent(event)
+
+    def mousePressEvent(self, event):
+        posicao = event.position()
+        if event.button() == Qt.MouseButton.LeftButton and self._max_scroll_legenda > 0:
+            if self._thumb_legenda.contains(posicao):
+                self._arrastando_scroll_legenda = True
+                self._posicao_arrasto_legenda = posicao.y() - self._thumb_legenda.top()
+                event.accept()
+                return
+            if self._trilho_legenda.contains(posicao):
+                altura_util = max(1.0, self._trilho_legenda.height() - self._thumb_legenda.height())
+                proporcao = (posicao.y() - self._trilho_legenda.top() - self._thumb_legenda.height() / 2) / altura_util
+                self._deslocamento_legenda = min(
+                    self._max_scroll_legenda,
+                    max(0.0, proporcao * self._max_scroll_legenda),
+                )
+                self.update()
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._arrastando_scroll_legenda and self._max_scroll_legenda > 0:
+            altura_util = max(1.0, self._trilho_legenda.height() - self._thumb_legenda.height())
+            topo_thumb = event.position().y() - self._posicao_arrasto_legenda
+            proporcao = (topo_thumb - self._trilho_legenda.top()) / altura_util
+            self._deslocamento_legenda = min(
+                self._max_scroll_legenda,
+                max(0.0, proporcao * self._max_scroll_legenda),
+            )
+            self.update()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._arrastando_scroll_legenda:
+            self._arrastando_scroll_legenda = False
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def paintEvent(self, event):
         # 1. Pinta o card escuro com bordas arredondadas e o título (Herdado do BaseGrafico)
         super().paintEvent(event)
 
         if not self.dados:
+            self._deslocamento_legenda = 0.0
+            self._viewport_legenda = QRectF()
+            self._trilho_legenda = QRectF()
+            self._thumb_legenda = QRectF()
+            self._max_scroll_legenda = 0.0
             return
 
         tema = self.tema
@@ -727,6 +797,11 @@ class Pizza(BaseGrafico):
 
         total = sum(val for _, val in self.dados)
         if total <= 0:
+            self._deslocamento_legenda = 0.0
+            self._viewport_legenda = QRectF()
+            self._trilho_legenda = QRectF()
+            self._thumb_legenda = QRectF()
+            self._max_scroll_legenda = 0.0
             painter.end()
             return
 
@@ -744,7 +819,24 @@ class Pizza(BaseGrafico):
 
         # Configurações de Legenda
         legend_x = pie_rect.right() + 20
-        legend_y_start = margin_top + 15
+        limite_superior_legenda = margin_top + 15
+        limite_inferior_legenda = rect.height() - margin_bottom - 15
+        altura_conteudo_legenda = max(0, (len(self.dados) - 1) * 28 + 15)
+        altura_disponivel_legenda = max(
+            0,
+            limite_inferior_legenda - limite_superior_legenda,
+        )
+        centro_pizza_y = pie_rect.center().y()
+        if altura_conteudo_legenda <= altura_disponivel_legenda:
+            legend_y_start = min(
+                limite_inferior_legenda - altura_conteudo_legenda,
+                max(
+                    limite_superior_legenda,
+                    centro_pizza_y - altura_conteudo_legenda / 2,
+                ),
+            )
+        else:
+            legend_y_start = limite_superior_legenda
         font_legend = QFont(fonte_principal, _tamanho_fonte(self, 10))
         font_legend_bold = QFont(fonte_principal, _tamanho_fonte(self, 10), QFont.Weight.Bold)
         largura_percentual = 54
@@ -752,6 +844,50 @@ class Pizza(BaseGrafico):
         x_percentual = rect.right() - margem_direita_legenda - largura_percentual
         x_nome = legend_x + 20
         largura_nome = max(0, x_percentual - x_nome - 8)
+
+        self._viewport_legenda = QRectF(
+            legend_x,
+            limite_superior_legenda,
+            max(0, rect.right() - legend_x - 4),
+            altura_disponivel_legenda,
+        )
+        self._max_scroll_legenda = max(
+            0.0,
+            altura_conteudo_legenda - self._viewport_legenda.height(),
+        )
+        self._deslocamento_legenda = min(
+            self._deslocamento_legenda,
+            self._max_scroll_legenda,
+        )
+
+        if self._max_scroll_legenda > 0:
+            self._trilho_legenda = QRectF(
+                rect.right() - 8,
+                self._viewport_legenda.top(),
+                4,
+                self._viewport_legenda.height(),
+            )
+            altura_thumb = max(
+                24.0,
+                self._trilho_legenda.height()
+                * self._viewport_legenda.height()
+                / altura_conteudo_legenda,
+            )
+            altura_thumb = min(altura_thumb, self._trilho_legenda.height())
+            altura_util = max(0.0, self._trilho_legenda.height() - altura_thumb)
+            topo_thumb = self._trilho_legenda.top() + (
+                altura_util * self._deslocamento_legenda / self._max_scroll_legenda
+            )
+            self._thumb_legenda = QRectF(
+                self._trilho_legenda.left(),
+                topo_thumb,
+                self._trilho_legenda.width(),
+                altura_thumb,
+            )
+            largura_nome = max(0, largura_nome - 8)
+        else:
+            self._trilho_legenda = QRectF()
+            self._thumb_legenda = QRectF()
 
         for i, (categoria, val) in enumerate(self.dados):
             # 1. Cor Dinâmica: Desloca a matiz (Hue) em 18 graus e escurece a luminosidade gradativamente
@@ -780,11 +916,16 @@ class Pizza(BaseGrafico):
             current_drawn += span_angle_abs
 
             # 4. Desenho da Legenda (Efeito de Fade-In após 30% da animação)
-            if self.progress > 0.3:
+            ly = legend_y_start + i * 28 - self._deslocamento_legenda
+            if (
+                self.progress > 0.3
+                and ly + 15 >= self._viewport_legenda.top()
+                and ly <= self._viewport_legenda.bottom()
+            ):
                 opacity = min(1.0, (self.progress - 0.3) * 1.5)
                 painter.setOpacity(opacity)
-
-                ly = legend_y_start + i * 28
+                painter.save()
+                painter.setClipRect(self._viewport_legenda)
 
                 # Quadrado colorido da legenda
                 painter.setPen(Qt.PenStyle.NoPen)
@@ -816,11 +957,19 @@ class Pizza(BaseGrafico):
                     val_str,
                 )
 
+                painter.restore()
                 painter.setOpacity(1.0) # Restaura opacidade original
 
             # Quebra o laço se já atingiu o máximo do ângulo animado no quadro atual
             if current_drawn >= max_angle_total:
                 break
+
+        if self._max_scroll_legenda > 0:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(tema.FUNDO_CARD))
+            painter.drawRoundedRect(self._trilho_legenda, 2, 2)
+            painter.setBrush(tema.DESTAQUE_PRINCIPAL)
+            painter.drawRoundedRect(self._thumb_legenda, 2, 2)
 
         painter.end()
 
