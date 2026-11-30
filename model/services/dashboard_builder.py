@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Callable
 
 from config.paths import DASHBOARD_MODELS_DIR
@@ -145,9 +146,16 @@ class DashboardBuilder:
             sql = self._definir_alias_total(sql)
             copia = dict(widget_def)
             titulo_base = str(widget_def.get("titulo", "Vendas")).partition(" por ")[0].strip()
+            limite = widget_def.get("query", {}).get("limit")
+            tem_top_dez = bool(re.search(r"\btop\s*10\b", titulo_base, re.IGNORECASE))
+            if widget_def.get("tipo") == "BarrasH" and (
+                tem_top_dez or (limite is not None and int(limite) >= 10)
+            ):
+                limite = 5
+                titulo_base = re.sub(r"\btop\s*10\b", "Top 5", titulo_base, flags=re.IGNORECASE)
             copia["titulo"] = f"{titulo_base} por {titulo.lower()}"
             copia["requer_tabela"] = chave
-            copia["query"] = dict(widget_def["query"], query_base=sql, group_by="", order_by="", limit=None)
+            copia["query"] = dict(widget_def["query"], query_base=sql, group_by="", order_by="", limit=limite)
             return copia
         return None
 

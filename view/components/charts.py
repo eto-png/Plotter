@@ -34,6 +34,32 @@ def _fonte_que_cabe(texto: str, fonte: QFont, largura: float, altura: float) -> 
     return fonte_ajustada
 
 
+def _quebrar_rotulo_em_duas_linhas(texto: str, fonte: QFont, largura: float) -> list[str]:
+    """Quebra o rótulo no melhor espaço entre palavras, medindo a largura em pixels."""
+    palavras = texto.split()
+    if not palavras:
+        return [texto]
+
+    metricas = QFontMetrics(fonte)
+    texto_completo = " ".join(palavras)
+    if metricas.horizontalAdvance(texto_completo) <= largura:
+        return [texto_completo]
+    if len(palavras) == 1:
+        return palavras
+
+    quebras = []
+    for indice in range(1, len(palavras)):
+        linha_1 = " ".join(palavras[:indice])
+        linha_2 = " ".join(palavras[indice:])
+        largura_1 = metricas.horizontalAdvance(linha_1)
+        largura_2 = metricas.horizontalAdvance(linha_2)
+        excedente = max(0, largura_1 - largura) + max(0, largura_2 - largura)
+        quebras.append((excedente, max(largura_1, largura_2), abs(largura_1 - largura_2), linha_1, linha_2))
+
+    _, _, _, linha_1, linha_2 = min(quebras)
+    return [linha_1, linha_2]
+
+
 def _moeda_abreviada(valor: float) -> str:
     if abs(valor) >= 1_000_000:
         numero = f"{valor / 1_000_000:,.2f} mi"
@@ -336,9 +362,11 @@ class BarrasH(BaseGrafico):
 
         rect = self.rect()
         fonte_principal = self.fonte
+        font_y_labels = QFont(fonte_principal, _tamanho_fonte(self, 9))
 
-        # Margens aumentadas na esquerda para caber os textos possivelmente longos/quebrados
-        margin_left = 135
+        # A área dos rótulos cresce com o cartão e acompanha o aumento da fonte em fullscreen.
+        largura_rotulo = min(250, max(125, int(rect.width() * 0.35)))
+        margin_left = largura_rotulo + 10
         margin_right = 50
         margin_top = 65
         margin_bottom = 45
@@ -387,7 +415,6 @@ class BarrasH(BaseGrafico):
         espaco_entre_barras = 20
         altura_barra = (plot_height - (espaco_entre_barras * (n_barras - 1))) / n_barras
 
-        font_y_labels = QFont(fonte_principal, _tamanho_fonte(self, 10))
         font_valores_barra = QFont(fonte_principal, _tamanho_fonte(self, 10), QFont.Weight.Medium)
 
         for i, (categoria, val) in enumerate(self.dados):
@@ -397,33 +424,34 @@ class BarrasH(BaseGrafico):
             largura_total = ((val - min_val) / (max_val - min_val)) * plot_width
             largura = largura_total * self.progress
 
-            # 1. Rótulo Eixo Y com Quebra de Linha Inteligente
-            painter.setFont(font_y_labels)
+            # 1. Rótulos completos, quebrados em duas linhas conforme a largura real.
             painter.setPen(tema.TEXTO_PRINCIPAL)
-            
             nome_cat = str(categoria)
-            limite_caracteres = 18 # Ajuste este valor se necessário para textos maiores ou menores
-
-            if len(nome_cat) > limite_caracteres and " " in nome_cat:
-                # Encontra o último espaço antes do limite de caracteres para não cortar palavras no meio
-                ponto_quebra = nome_cat[:limite_caracteres].rfind(" ")
-                if ponto_quebra == -1: # Fallback se a primeira palavra for enorme
-                    ponto_quebra = nome_cat.find(" ")
-                
-                linha1 = nome_cat[:ponto_quebra]
-                linha2 = nome_cat[ponto_quebra+1:]
-                
-                # Desenha a primeira linha deslocada levemente para cima
-                box_cat_L1 = QRectF(0, y - 6, margin_left - 10, altura_barra)
-                painter.drawText(box_cat_L1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, linha1)
-                
-                # Desenha a segunda linha deslocada levemente para baixo
-                box_cat_L2 = QRectF(0, y + 8, margin_left - 10, altura_barra)
-                painter.drawText(box_cat_L2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, linha2)
-            else:
-                # Comportamento padrão (uma linha)
-                box_categoria = QRectF(0, y, margin_left - 10, altura_barra)
-                painter.drawText(box_categoria, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, nome_cat)
+            linhas_rotulo = _quebrar_rotulo_em_duas_linhas(
+                nome_cat,
+                font_y_labels,
+                largura_rotulo,
+            )
+            fontes_linhas = [
+                _fonte_que_cabe(
+                    linha,
+                    font_y_labels,
+                    largura_rotulo,
+                    QFontMetrics(font_y_labels).height(),
+                )
+                for linha in linhas_rotulo
+            ]
+            alturas_linhas = [QFontMetrics(fonte).height() for fonte in fontes_linhas]
+            topo_rotulo = y + (altura_barra - sum(alturas_linhas)) / 2
+            for linha, fonte, altura_linha in zip(linhas_rotulo, fontes_linhas, alturas_linhas):
+                painter.setFont(fonte)
+                caixa_rotulo = QRectF(0, topo_rotulo, largura_rotulo, altura_linha)
+                painter.drawText(
+                    caixa_rotulo,
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                    linha,
+                )
+                topo_rotulo += altura_linha
 
             #region Gradiente Horizontal
             gradient = QLinearGradient(margin_left, 0, margin_left + largura, 0)
