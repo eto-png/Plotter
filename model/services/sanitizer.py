@@ -1,5 +1,6 @@
 import re
 import unicodedata
+import csv
 import pandas as pd
 from pathlib import Path
 
@@ -25,6 +26,13 @@ _PADRAO_VALOR_NUMERICO_FLEXIVEL = re.compile(
     re.IGNORECASE,
 )
 
+_PALAVRAS_CABECALHO = re.compile(
+    r"\b(produto|item|venda|data|valor|preco|custo|desconto|quantidade|qtd|"
+    r"cliente|categoria|marca|vendedor|cidade|estado|loja|filial|pagamento|"
+    r"total|pedido|estoque|descricao|codigo|numero|forma|parcelas)\b",
+    re.IGNORECASE,
+)
+
 
 class GenericDataSanitizer:
     """
@@ -45,17 +53,74 @@ class GenericDataSanitizer:
         if ext == ".csv":
             for enc in ("utf-8", "latin-1"):
                 try:
-                    df = pd.read_csv(path, encoding=enc)
-                    if len(df.columns) == 1 and ";" in str(df.columns[0]):
-                        df = pd.read_csv(path, encoding=enc, sep=";")
-                    return df
+                    with path.open("r", encoding=enc, newline="") as arquivo:
+                        amostra = arquivo.read(8192)
+                    try:
+                        separador = csv.Sniffer().sniff(amostra, delimiters=",;\t|").delimiter
+                    except csv.Error:
+                        separador = max(",;\t|", key=lambda sep: amostra.count(sep))
+
+                    with path.open("r", encoding=enc, newline="") as arquivo:
+                        linhas_preview = [
+                            linha for _, linha in zip(
+                                range(10), csv.reader(arquivo, delimiter=separador)
+                            )
+                        ]
+                    preview = pd.DataFrame(linhas_preview)
+                    linha_cabecalho = GenericDataSanitizer._detectar_linha_cabecalho(preview)
+                    return pd.read_csv(
+                        path, encoding=enc, sep=separador, header=linha_cabecalho
+                    )
                 except UnicodeDecodeError:
                     continue
-            return pd.read_csv(path, encoding="latin-1", sep=None, engine="python")
+            raise ValueError("Não foi possível identificar a codificação do arquivo CSV.")
         elif ext in [".xlsx", ".xls"]:
-            return pd.read_excel(path)
+            preview = pd.read_excel(path, header=None, nrows=10)
+            linha_cabecalho = GenericDataSanitizer._detectar_linha_cabecalho(preview)
+            return pd.read_excel(path, header=linha_cabecalho)
         else:
             raise ValueError(f"Formato de arquivo não suportado: {ext}. Use .csv ou .xlsx")
+
+    @staticmethod
+    def _detectar_linha_cabecalho(preview: pd.DataFrame) -> int:
+        """Escolhe a linha mais parecida com cabeçalho entre as 10 primeiras."""
+        melhor_indice = 0
+        melhor_pontuacao = float("-inf")
+
+        for indice, linha in preview.iterrows():
+            valores = [str(valor).strip() for valor in linha.tolist() if pd.notna(valor) and str(valor).strip()]
+            if not valores:
+                continue
+
+            normalizados = [
+                "".join(
+                    caractere
+                    for caractere in unicodedata.normalize("NFKD", valor.lower())
+                    if not unicodedata.combining(caractere)
+                )
+                for valor in valores
+            ]
+            quantidade = len(valores)
+            texto = sum(any(caractere.isalpha() for caractere in valor) for valor in valores)
+            numericos = quantidade - texto
+            distintos = len(set(normalizados))
+            conhecidos = sum(bool(_PALAVRAS_CABECALHO.search(valor)) for valor in normalizados)
+
+            pontuacao = (
+                min(quantidade, 12)
+                + (texto / quantidade) * 1.5
+                + (distintos / quantidade)
+                + conhecidos * 2
+                - (numericos / quantidade)
+            )
+            if quantidade == 1:
+                pontuacao -= 2
+
+            if pontuacao > melhor_pontuacao:
+                melhor_indice = int(indice)
+                melhor_pontuacao = pontuacao
+
+        return melhor_indice
 
     @staticmethod
     def sanitize(df: pd.DataFrame) -> pd.DataFrame:
