@@ -47,9 +47,11 @@ class LoadingIndicator(QtWidgets.QWidget):
     super().__init__()
     self.setObjectName("stepIndicator")
     self.setFixedSize(24, 24)
-    self.tema = obter_tema()
+    tema_salvo = QtCore.QSettings("TCC", "Plotter").value("theme", "dark")
+    self.tema = obter_tema(str(tema_salvo))
     self._state = "pending"
     self._rotation = 0
+    self._text_color = self.palette().color(QtGui.QPalette.ColorRole.Text)
     self._rotation_animation = QtCore.QPropertyAnimation(self, b"rotation", self)
     self._rotation_animation.setDuration(900)
     self._rotation_animation.setStartValue(0)
@@ -80,6 +82,10 @@ class LoadingIndicator(QtWidgets.QWidget):
     self.tema = obter_tema(nome_tema)
     self.update()
 
+  def set_text_color(self, color: QtGui.QColor):
+    self._text_color = color
+    self.update()
+
   def paintEvent(self, event):
     painter = QtGui.QPainter(self)
     painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
@@ -103,7 +109,7 @@ class LoadingIndicator(QtWidgets.QWidget):
         inicio = self._rotation + 35 + (indice * arco_total / segmentos)
         painter.drawArc(rect, int(-inicio * 16), int(-(arco_total / segmentos + 1) * 16))
     elif self._state == "done":
-      pen = QtGui.QPen(self.palette().color(QtGui.QPalette.ColorRole.Text), 2.5)
+      pen = QtGui.QPen(self._text_color, 2.5)
       pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
       pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
       painter.setPen(pen)
@@ -170,6 +176,11 @@ class Loading(QtWidgets.QWidget):
 
     self.image_status.style().unpolish(self.image_status)
     self.image_status.style().polish(self.image_status)
+
+  def atualizar_cores_tema(self, nome_tema: str):
+    """Atualiza as cores dos indicadores após a troca de tema."""
+    for indicador in self.steps_indicators:
+      indicador.atualizar_cores_tema(nome_tema)
 
   def reset(self):
     #Zera a barra e limpa o estilovermelho caso tenha dado erro
@@ -272,6 +283,9 @@ class Loading(QtWidgets.QWidget):
 
   def _atualizar_indicadores(self):
     for indice, indicador in enumerate(self.steps_indicators):
+      indicador.set_text_color(
+        self.steps_labels[indice].palette().color(QtGui.QPalette.ColorRole.Text)
+      )
       if indice in self.etapas_concluidas:
         indicador.set_state("done")
       elif indice == self.etapa_atual:
