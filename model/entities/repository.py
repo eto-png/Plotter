@@ -110,6 +110,14 @@ def _identificar_colunas_transacao(df: pd.DataFrame) -> dict[str, str | None]:
         }:
             cols["nr_parcelas"] = coluna
             continue
+        if cols["pc_desconto_unitario"] is None and nome_coluna in {
+            "desconto_percentual", "percentual_desconto", "percent_desconto",
+            "desconto_percent", "discount_percent", "discount_percentage",
+            "desconto_pct", "pc_desconto", "pc_desconto_unitario",
+            "desconto_unitario", "percentual_desconto_unitario",
+        }:
+            cols["pc_desconto_unitario"] = coluna
+            continue
         if cols["vl_desconto"] is None and nome_coluna in {
             "desconto", "vl_desconto", "valor_desconto", "valor_do_desconto", "desconto_total",
         }:
@@ -133,11 +141,6 @@ def _identificar_colunas_transacao(df: pd.DataFrame) -> dict[str, str | None]:
             "qtde", "qtd_produto", "quant", "unidades", "volume",
         }:
             cols["qt_produto"] = coluna
-            continue
-        if cols["pc_desconto_unitario"] is None and nome_coluna in {
-            "desconto_unitario", "pc_desconto_unitario", "percentual_desconto_unitario",
-        }:
-            cols["pc_desconto_unitario"] = coluna
             continue
         if cols["vl_custo"] is None and _PADRAO_VL_CUSTO.fullmatch(nome_coluna):
             cols["vl_custo"] = coluna
@@ -356,15 +359,23 @@ class GenericDatabaseRepository:
                     vl_unitario = (vl_total / qt_produto) if qt_produto > 0 else vl_total
                 if vl_unitario is None:
                     vl_unitario = _para_numero(produto_info.get("vl_preco"))
+                pc_desconto_unitario = _para_numero(
+                    row.get(col_desconto_unitario, None)
+                ) if col_desconto_unitario else None
                 if (
                     (vl_total is None or vl_total == 0)
                     and isinstance(vl_unitario, (int, float))
                     and isinstance(qt_produto, (int, float))
                 ):
-                    vl_total = vl_unitario * qt_produto
-                pc_desconto_unitario = _para_numero(
-                    row.get(col_desconto_unitario, None)
-                ) if col_desconto_unitario else None
+                    vl_total_bruto = vl_unitario * qt_produto
+                    taxa_desconto = 0.0
+                    if pc_desconto_unitario is not None and 0 <= pc_desconto_unitario <= 100:
+                        taxa_desconto = (
+                            pc_desconto_unitario / 100
+                            if pc_desconto_unitario > 1
+                            else pc_desconto_unitario
+                        )
+                    vl_total = vl_total_bruto * (1 - taxa_desconto)
 
                 cd_venda = self.banco.inserir_venda(
                     cd_localidade,

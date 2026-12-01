@@ -19,6 +19,17 @@ class DashboardBuilder:
 
     FALLBACK_PERFIL = "alto_giro"
 
+    _PADRAO_RECEITA_BRUTA = re.compile(
+        r"COALESCE\(NULLIF\(lp\.vl_unitario,\s*0\),\s*p\.vl_preco,\s*0\)"
+        r"\s*\*\s*lp\.qt_produto",
+        re.IGNORECASE,
+    )
+    _PADRAO_LUCRO_BRUTO = re.compile(
+        r"\(\s*(COALESCE\(NULLIF\(lp\.vl_unitario,\s*0\),\s*p\.vl_preco,\s*0\))"
+        r"\s*-\s*COALESCE\(p\.vl_custo,\s*0\)\s*\)\s*\*\s*lp\.qt_produto",
+        re.IGNORECASE,
+    )
+
     _MAPA_WIDGETS = {
         "CardKPI": CardKPI,
         "LinhaDoTempo": LinhaDoTempo,
@@ -54,7 +65,44 @@ class DashboardBuilder:
     def __init__(self, perfil_id: str, banco: BancoOperacoes):
         self.perfil_id = perfil_id or self.FALLBACK_PERFIL
         self.banco = banco
-        self.template = self._carregar_template(self.perfil_id)
+        self.template = self._aplicar_receita_liquida(
+            self._carregar_template(self.perfil_id)
+        )
+
+    @classmethod
+    def _expressao_receita_liquida(cls) -> str:
+        receita_bruta = "COALESCE(NULLIF(lp.vl_unitario, 0), p.vl_preco, 0) * lp.qt_produto"
+        taxa_item = (
+            "CASE "
+            "WHEN lp.pc_desconto_unitario BETWEEN 0 AND 1 THEN lp.pc_desconto_unitario "
+            "WHEN lp.pc_desconto_unitario > 1 AND lp.pc_desconto_unitario <= 100 "
+            "THEN lp.pc_desconto_unitario / 100.0 ELSE 0 END"
+        )
+        return (
+            "(CASE "
+            f"WHEN lp.pc_desconto_unitario IS NOT NULL THEN "
+            f"{receita_bruta} * (1 - ({taxa_item})) - COALESCE(v.vl_desconto, 0) "
+            f"WHEN v.vl_desconto BETWEEN 0 AND 1 THEN {receita_bruta} * (1 - v.vl_desconto) "
+            f"ELSE {receita_bruta} - COALESCE(v.vl_desconto, 0) END)"
+        )
+
+    @classmethod
+    def _aplicar_receita_liquida(cls, valor):
+        """Atualiza métricas de receita dos templates para considerar descontos."""
+        marcador = "__PLOTTER_RECEITA_LIQUIDA__"
+        if isinstance(valor, dict):
+            return {chave: cls._aplicar_receita_liquida(item) for chave, item in valor.items()}
+        if isinstance(valor, list):
+            return [cls._aplicar_receita_liquida(item) for item in valor]
+        if not isinstance(valor, str):
+            return valor
+
+        consulta = cls._PADRAO_LUCRO_BRUTO.sub(
+            lambda match: f"({marcador} - COALESCE(p.vl_custo, 0) * lp.qt_produto)",
+            valor,
+        )
+        consulta = cls._PADRAO_RECEITA_BRUTA.sub(marcador, consulta)
+        return consulta.replace(marcador, cls._expressao_receita_liquida())
 
     def _carregar_template(self, perfil_id: str) -> dict:
         caminho = DASHBOARD_MODELS_DIR / f"{perfil_id}.json"

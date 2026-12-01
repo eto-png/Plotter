@@ -171,7 +171,11 @@ class GenericDataSanitizer:
         Converte cabeçalhos para snake_case limpo.
         Exemplo: 'Preço Venda (R$)' -> 'preco_venda'
         """
-        col = str(col_name).strip().lower()
+        cabecalho_original = str(col_name).strip().lower()
+        tem_percentual = "%" in cabecalho_original or bool(
+            re.search(r"\b(percentual|porcentagem|percent)\b", cabecalho_original)
+        )
+        col = cabecalho_original
 
         # Remove qualificadores/unidades entre parênteses
         col = re.sub(r'\s*\([^)]*\)', '', col)
@@ -186,7 +190,10 @@ class GenericDataSanitizer:
         col = re.sub(r'[^a-z0-9]', '_', col)
 
         # Remove underlines duplicados e das pontas
-        return re.sub(r'_+', '_', col).strip('_')
+        col = re.sub(r'_+', '_', col).strip('_')
+        if tem_percentual and "desconto" in col and "percentual" not in col:
+            col = f"{col}_percentual"
+        return col
 
     @staticmethod
     def _parse_numero_flexivel(valor: str) -> str:
