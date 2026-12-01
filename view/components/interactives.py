@@ -1,5 +1,5 @@
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QFrame
-from PySide6.QtCore import Qt, Signal, QRectF, QSettings
+from PySide6.QtWidgets import QApplication, QWidget, QVBoxLayout, QScrollArea, QFrame
+from PySide6.QtCore import QEvent, Qt, Signal, QRectF, QSettings
 from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QPainterPath, QPalette
 
 from config.locales import languages, traduzir_rotulo_mes
@@ -166,8 +166,12 @@ class DropdownMenu(QWidget):
 
         self.texto_exibido = self._texto_interface("filter_all")
         self._is_hovered = False
+        self._clique_fechou_popup = False
 
         self.popup = None if self.oculto else MenuFlutuante(self.tema, parent=self)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
         self.item_selecionar_todos: ItemMenuCustomizado | None = None
         self.itens_criados: dict[str, ItemMenuCustomizado] = {}
         self._opcoes: list[str] = []
@@ -371,12 +375,39 @@ class DropdownMenu(QWidget):
         super().leaveEvent(event)
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.itens_criados:
-            pos = self.mapToGlobal(self.rect().bottomLeft())
-            self.popup.move(pos.x(), pos.y() + 4)
-            self.popup.setFixedWidth(max(self.width(), 195))
-            self.popup.show()
         super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.itens_criados:
+            if self.popup.isVisible():
+                self.popup.hide()
+            else:
+                pos = self.mapToGlobal(self.rect().bottomLeft())
+                self.popup.move(pos.x(), pos.y() + 4)
+                self.popup.setFixedWidth(max(self.width(), 195))
+                self.popup.show()
+        super().mouseReleaseEvent(event)
+
+    def eventFilter(self, watched, event):
+        """Fecha o popup ao clicar novamente no filtro, sem reabri-lo no mesmo clique."""
+        if (
+            self.popup is not None
+            and self.popup.isVisible()
+            and event.type() == QEvent.Type.MouseButtonPress
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            posicao_global = event.globalPosition().toPoint()
+            if self.rect().contains(self.mapFromGlobal(posicao_global)):
+                self.popup.hide()
+                self._clique_fechou_popup = True
+                return True
+        if (
+            self._clique_fechou_popup
+            and event.type() == QEvent.Type.MouseButtonRelease
+        ):
+            self._clique_fechou_popup = False
+            return True
+        return super().eventFilter(watched, event)
 
     def paintEvent(self, event):
         painter = QPainter(self)
