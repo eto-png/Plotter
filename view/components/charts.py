@@ -10,7 +10,11 @@ from view.components.interactives import DropdownMenu
 
 
 from config.paths import FONTS_DIR
-from model.services.utilities import formatar_numero, obter_simbolo_moeda
+from model.services.utilities import (
+    converter_valor_monetario,
+    formatar_numero,
+    obter_simbolo_moeda,
+)
 
 
 def _escala_fonte(widget: QWidget) -> float:
@@ -63,6 +67,7 @@ def _quebrar_rotulo_em_duas_linhas(texto: str, fonte: QFont, largura: float) -> 
 
 
 def _moeda_abreviada(valor: float, lang_code: str) -> str:
+    valor = converter_valor_monetario(valor)
     textos = languages.get(lang_code, languages["pt_BR"])
     if abs(valor) >= 1_000_000:
         numero = f"{formatar_numero(valor / 1_000_000, casas_decimais=2)} {textos['scale_million']}"

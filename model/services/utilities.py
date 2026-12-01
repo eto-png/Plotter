@@ -63,6 +63,13 @@ def obter_moeda() -> str:
     return moeda if moeda in {"BRL", "USD", "EUR"} else "BRL"
 
 
+def converter_valor_monetario(valor: float | int | None) -> float:
+    """Converte um valor armazenado em BRL para a moeda escolhida na interface."""
+    taxas_brl_por_unidade = {"BRL": 1.0, "USD": 5.56, "EUR": 6.05}
+    valor_brl = float(valor or 0)
+    return valor_brl / taxas_brl_por_unidade[obter_moeda()]
+
+
 def obter_simbolo_moeda() -> str:
     return {"BRL": "R$", "USD": "US$", "EUR": "€"}[obter_moeda()]
 
@@ -83,5 +90,6 @@ def formatar_numero(
 
 
 def formatar_moeda(valor: float | int | None) -> str:
-    """Aplica o símbolo escolhido sem converter o valor numérico."""
-    return f"{obter_simbolo_moeda()} {formatar_numero(valor, casas_decimais=2)}"
+    """Converte de BRL e formata o valor na moeda escolhida."""
+    convertido = converter_valor_monetario(valor)
+    return f"{obter_simbolo_moeda()} {formatar_numero(convertido, casas_decimais=2)}"
