@@ -11,6 +11,7 @@ class Loading(QtWidgets.QWidget):
     super().__init__()
 
     self.steps_labels = []
+    self.etapas_concluidas: set[int] = set()
 
     #Cria o conteudo da pagina
     self.setAttribute(QtCore.Qt.WA_StyledBackground, True) #Faz com que o QSS seja aplicado nessa subclasse
@@ -71,6 +72,7 @@ class Loading(QtWidgets.QWidget):
 
     #Esvazia a lista
     self.steps_labels.clear()
+    self.etapas_concluidas.clear()
 
   def setup_etapas(self, lista_etapas: list):
     self.reset()
@@ -85,14 +87,19 @@ class Loading(QtWidgets.QWidget):
 
     for i in range(step + 1):
       if 0 <= i < len(self.steps_labels):
-        lbl = self.steps_labels[i]
-        font = lbl.font()
-        if not font.strikeOut():
-          font.setStrikeOut(True)
-          lbl.setFont(font)
+        self.etapas_concluidas.add(i)
+
+    self.reaplicar_estado_etapas()
 
     if percentage >= 100:
       self.finished.emit(3)
+
+  def reaplicar_estado_etapas(self):
+    """Restaura os riscos após uma reaplicação de estilo da janela."""
+    for indice, lbl in enumerate(self.steps_labels):
+      font = lbl.font()
+      font.setStrikeOut(indice in self.etapas_concluidas)
+      lbl.setFont(font)
 
   def on_failed(self, index: int):
     self.set_status_image("error")

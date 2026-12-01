@@ -171,6 +171,9 @@ class Window(QtWidgets.QWidget):
                 layout.invalidate()
                 layout.activate()
 
+        if hasattr(self, "loadingPage"):
+            self.loadingPage.reaplicar_estado_etapas()
+
     #Funções para mostrar e esconder o botão do menu lateral
     def on_sidebar_started(self, abrir: bool):
         if abrir:
