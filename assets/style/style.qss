@@ -304,3 +304,8 @@ QLabel#imgStatus[img="error"] {
 #stepLabel {
   font-size: 18px;
 }
+
+#stepIndicator {
+  font-size: 18px;
+  font-weight: bold;
+}
