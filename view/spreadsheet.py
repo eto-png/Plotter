@@ -12,6 +12,7 @@ import pandas as pd
 from PySide6 import QtCore, QtWidgets
 
 from config.paths import DASHBOARDS_DIR, SCHEMA_DIR, SHEETS_DIR
+from config.locales import languages
 from view.components.colors import TemaClaro, TemaEscuro
 
 
@@ -143,6 +144,9 @@ class SpreadsheetView(QtWidgets.QWidget):
         self.lbl_info = QtWidgets.QLabel("")
         self.lbl_info.setObjectName("sheetPageInfo")
         self.lbl_info.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        self._lang_code = str(QtCore.QSettings("TCC", "Plotter").value("language", "pt_BR"))
+        self._row_count = 0
+        self._column_count = 0
 
         header_layout.addWidget(self.btn_voltar)
         header_layout.addStretch()
@@ -243,7 +247,9 @@ class SpreadsheetView(QtWidgets.QWidget):
         titulo, colunas, linhas = carregar_dados_planilha(nome_dashboard)
 
         self.lbl_titulo.setText(titulo)
-        self.lbl_info.setText(f"{len(linhas)} linhas × {len(colunas)} colunas")
+        self._row_count = len(linhas)
+        self._column_count = len(colunas)
+        self.retranslate(self._lang_code)
 
         self.tabela.clear()
         self.tabela.setRowCount(len(linhas))
@@ -262,3 +268,15 @@ class SpreadsheetView(QtWidgets.QWidget):
         for c in range(len(colunas)):
             largura = self.tabela.columnWidth(c)
             self.tabela.setColumnWidth(c, max(90, min(largura + 16, 280)))
+
+    def retranslate(self, lang_code: str) -> None:
+        """Atualiza os textos da tela sem modificar os dados exibidos."""
+        self._lang_code = lang_code if lang_code in languages else "pt_BR"
+        textos = languages[self._lang_code]
+        self.btn_voltar.setText(textos["sheet_back"])
+        self.lbl_info.setText(
+            textos["sheet_dimensions"].format(
+                rows=self._row_count,
+                columns=self._column_count,
+            )
+        )

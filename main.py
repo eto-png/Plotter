@@ -261,6 +261,7 @@ class Window(QtWidgets.QWidget):
         self.homePage.retranslate(lang_code)
         self.loadingPage.retranslate(lang_code)
         self.dashboardPage.retranslate(lang_code)
+        self.spreadsheetPage.retranslate(lang_code)
 
     def apply_decimal_separator(self, separator: str):
         """Persiste o separador numérico e redesenha o dashboard ativo."""

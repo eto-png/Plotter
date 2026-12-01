@@ -21,6 +21,8 @@ languages = {
     "filter_select_all": "Selecionar Todos",
     "filter_none": "Nenhum",
     "filter_selected": "{count} selecionados",
+    "sheet_back": "← Voltar ao Dashboard",
+    "sheet_dimensions": "{rows} linhas × {columns} colunas",
     "chart_no_data": "Nenhum dado encontrado para os filtros selecionados",
     "dashboard_labels": {},
     "month_abbreviations": {},
@@ -96,6 +98,8 @@ languages = {
       "filter_select_all": "Select All",
       "filter_none": "None",
       "filter_selected": "{count} selected",
+      "sheet_back": "← Back to Dashboard",
+      "sheet_dimensions": "{rows} rows × {columns} columns",
       "chart_no_data": "No data found for the selected filters",
       "month_abbreviations": {
         "jan": "Jan",
