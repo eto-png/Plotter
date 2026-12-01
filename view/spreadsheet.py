@@ -9,10 +9,12 @@ import sqlite3
 from pathlib import Path
 
 import pandas as pd
+from openpyxl import load_workbook
 from PySide6 import QtCore, QtWidgets
 
 from config.paths import DASHBOARDS_DIR, SCHEMA_DIR, SHEETS_DIR
 from config.locales import languages
+from model.services.spreadsheet_formula import FormulaEvaluator
 from view.components.colors import TemaClaro, TemaEscuro
 
 
@@ -21,6 +23,8 @@ def _formatar_celula(valor) -> str:
         return ""
     if isinstance(valor, float) and valor.is_integer():
         return str(int(valor))
+    if isinstance(valor, float):
+        return f"{valor:.2f}"
     return str(valor)
 
 
@@ -28,6 +32,40 @@ def _carregar_do_arquivo(caminho: Path) -> tuple[list[str], list[list[str]]]:
     sufixo = caminho.suffix.lower()
     if sufixo == ".csv":
         df = pd.read_csv(caminho)
+    elif sufixo == ".xlsx":
+        # Lê as células diretamente para não depender de resultados em cache,
+        # que podem não existir no arquivo mesmo quando a fórmula está presente.
+        workbook_formulas = load_workbook(caminho, data_only=False, read_only=False)
+        workbook_cached = load_workbook(caminho, data_only=True, read_only=False)
+        try:
+            avaliador = FormulaEvaluator(workbook_formulas)
+            worksheet = workbook_formulas.worksheets[0]
+            cached_sheet = workbook_cached.worksheets[0]
+            matriz = []
+            for linha in worksheet.iter_rows():
+                valores = []
+                for celula in linha:
+                    valor = celula.value
+                    if isinstance(valor, str) and valor.startswith("="):
+                        try:
+                            valor = avaliador.avaliar(valor[1:], worksheet.title)
+                        except (ArithmeticError, KeyError, TypeError, ValueError, SyntaxError):
+                            valor = cached_sheet[celula.coordinate].value
+                    valores.append(valor)
+                matriz.append(valores)
+
+            cabecalhos = matriz[0] if matriz else []
+            nomes_colunas = []
+            repeticoes = {}
+            for indice, nome in enumerate(cabecalhos):
+                nome = f"Unnamed: {indice}" if nome is None or str(nome).strip() == "" else str(nome)
+                repeticao = repeticoes.get(nome, 0)
+                repeticoes[nome] = repeticao + 1
+                nomes_colunas.append(f"{nome}.{repeticao}" if repeticao else nome)
+            df = pd.DataFrame(matriz[1:], columns=nomes_colunas)
+        finally:
+            workbook_formulas.close()
+            workbook_cached.close()
     else:
         df = pd.read_excel(caminho)
 
@@ -109,10 +147,71 @@ def carregar_dados_planilha(nome_dashboard: str) -> tuple[str, list[str], list[l
     return titulo, colunas, linhas
 
 
+class SpreadsheetLoadThread(QtCore.QThread):
+    """Lê a planilha e calcula fórmulas sem bloquear a interface."""
+
+    carregado = QtCore.Signal(int, str, list, list)
+    falhou = QtCore.Signal(int, str)
+
+    def __init__(self, requisicao: int, nome_dashboard: str, parent=None):
+        super().__init__(parent)
+        self.requisicao = requisicao
+        self.nome_dashboard = nome_dashboard
+
+    def run(self):
+        try:
+            titulo, colunas, linhas = carregar_dados_planilha(self.nome_dashboard)
+            self.carregado.emit(self.requisicao, titulo, colunas, linhas)
+        except Exception as exc:
+            self.falhou.emit(self.requisicao, str(exc))
+
+
+class SpreadsheetTableModel(QtCore.QAbstractTableModel):
+    """Modelo leve para exibir muitas células sem criar um widget por célula."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.colunas: list[str] = []
+        self.linhas: list[list[str]] = []
+
+    def rowCount(self, parent=QtCore.QModelIndex()):
+        return 0 if parent.isValid() else len(self.linhas)
+
+    def columnCount(self, parent=QtCore.QModelIndex()):
+        return 0 if parent.isValid() else len(self.colunas)
+
+    def data(self, index, role=QtCore.Qt.ItemDataRole.DisplayRole):
+        if not index.isValid() or role not in (
+            QtCore.Qt.ItemDataRole.DisplayRole,
+            QtCore.Qt.ItemDataRole.ToolTipRole,
+        ):
+            return None
+        return self.linhas[index.row()][index.column()]
+
+    def flags(self, index):
+        if not index.isValid():
+            return QtCore.Qt.ItemFlag.NoItemFlags
+        return QtCore.Qt.ItemFlag.ItemIsEnabled | QtCore.Qt.ItemFlag.ItemIsSelectable
+
+    def headerData(self, section, orientation, role=QtCore.Qt.ItemDataRole.DisplayRole):
+        if role != QtCore.Qt.ItemDataRole.DisplayRole:
+            return None
+        if orientation == QtCore.Qt.Orientation.Horizontal:
+            return self.colunas[section] if section < len(self.colunas) else None
+        return str(section + 1)
+
+    def definir_dados(self, colunas: list[str], linhas: list[list[str]]) -> None:
+        self.beginResetModel()
+        self.colunas = colunas
+        self.linhas = linhas
+        self.endResetModel()
+
+
 class SpreadsheetView(QtWidgets.QWidget):
     """Página do QStackedWidget para visualização da planilha em tabela."""
 
     back_to_dashboard = QtCore.Signal()
+    load_failed = QtCore.Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -147,6 +246,8 @@ class SpreadsheetView(QtWidgets.QWidget):
         self._lang_code = str(QtCore.QSettings("TCC", "Plotter").value("language", "pt_BR"))
         self._row_count = 0
         self._column_count = 0
+        self._load_request_id = 0
+        self._load_threads: list[SpreadsheetLoadThread] = []
 
         header_layout.addWidget(self.btn_voltar)
         header_layout.addStretch()
@@ -160,12 +261,14 @@ class SpreadsheetView(QtWidgets.QWidget):
         table_layout = QtWidgets.QVBoxLayout(self.table_card)
         table_layout.setContentsMargins(12, 12, 12, 12)
 
-        self.tabela = QtWidgets.QTableWidget(self.table_card)
+        self.tabela = QtWidgets.QTableView(self.table_card)
         self.tabela.setObjectName("sheetTable")
         self.tabela.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabela.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.tabela.setAlternatingRowColors(True)
         self.tabela.setWordWrap(False)
+        self._table_model = SpreadsheetTableModel(self.tabela)
+        self.tabela.setModel(self._table_model)
         table_layout.addWidget(self.tabela)
 
         layout_raiz.addWidget(self.header_card)
@@ -213,7 +316,7 @@ class SpreadsheetView(QtWidgets.QWidget):
             QPushButton#btnSheetBack:hover {{
                 border-color: {destaque};
             }}
-            QTableWidget#sheetTable {{
+            QTableView#sheetTable {{
                 background-color: {bg};
                 alternate-background-color: {alt};
                 color: {txt};
@@ -225,7 +328,7 @@ class SpreadsheetView(QtWidgets.QWidget):
                 selection-background-color: {destaque};
                 selection-color: {card};
             }}
-            QTableWidget#sheetTable QTableCornerButton::section {{
+            QTableView#sheetTable QTableCornerButton::section {{
                 background-color: {alt};
                 border: none;
             }}
@@ -243,31 +346,61 @@ class SpreadsheetView(QtWidgets.QWidget):
         """)
 
     def carregar_planilha(self, nome_dashboard: str) -> None:
+        """Inicia a leitura em segundo plano e deixa a interface livre."""
         self.aplicar_tema()
-        titulo, colunas, linhas = carregar_dados_planilha(nome_dashboard)
+        self._load_request_id += 1
+        requisicao = self._load_request_id
+        self._table_model.definir_dados([], [])
+        self._row_count = 0
+        self._column_count = 0
+        self.retranslate(self._lang_code)
 
+        worker = SpreadsheetLoadThread(requisicao, nome_dashboard, parent=self)
+        worker.carregado.connect(self._ao_carregar_planilha)
+        worker.falhou.connect(self._ao_falhar_carregamento)
+        worker.finished.connect(self._ao_finalizar_thread)
+        self._load_threads.append(worker)
+        worker.start()
+
+    def aguardar_carregamentos(self) -> None:
+        """Espera as leituras em andamento antes de destruir os QThreads."""
+        for worker in list(self._load_threads):
+            if worker.isRunning():
+                worker.wait()
+
+    @QtCore.Slot(int, str, list, list)
+    def _ao_carregar_planilha(self, requisicao: int, titulo: str, colunas: list, linhas: list) -> None:
+        if requisicao != self._load_request_id:
+            return
         self.lbl_titulo.setText(titulo)
         self._row_count = len(linhas)
         self._column_count = len(colunas)
         self.retranslate(self._lang_code)
-
-        self.tabela.clear()
-        self.tabela.setRowCount(len(linhas))
-        self.tabela.setColumnCount(len(colunas))
-        self.tabela.setHorizontalHeaderLabels(colunas)
-
-        for r, row in enumerate(linhas):
-            for c, valor in enumerate(row):
-                item = QtWidgets.QTableWidgetItem(valor)
-                item.setToolTip(valor)
-                self.tabela.setItem(r, c, item)
+        self._table_model.definir_dados(colunas, linhas)
 
         header_h = self.tabela.horizontalHeader()
         header_h.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Interactive)
-        self.tabela.resizeColumnsToContents()
         for c in range(len(colunas)):
-            largura = self.tabela.columnWidth(c)
-            self.tabela.setColumnWidth(c, max(90, min(largura + 16, 280)))
+            conteudos = [colunas[c]]
+            conteudos.extend(row[c] for row in linhas[:100] if c < len(row))
+            largura = max(
+                (self.tabela.fontMetrics().horizontalAdvance(str(valor)) for valor in conteudos),
+                default=90,
+            )
+            self.tabela.setColumnWidth(c, max(90, min(largura + 24, 280)))
+
+    @QtCore.Slot(int, str)
+    def _ao_falhar_carregamento(self, requisicao: int, mensagem: str) -> None:
+        if requisicao == self._load_request_id:
+            self.load_failed.emit(mensagem)
+
+    @QtCore.Slot()
+    def _ao_finalizar_thread(self) -> None:
+        worker = self.sender()
+        if worker in self._load_threads:
+            self._load_threads.remove(worker)
+        if worker is not None:
+            worker.deleteLater()
 
     def retranslate(self, lang_code: str) -> None:
         """Atualiza os textos da tela sem modificar os dados exibidos."""

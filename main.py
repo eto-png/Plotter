@@ -131,6 +131,7 @@ class Window(QtWidgets.QWidget):
         self.loadingPage.finished.connect(self.change_screen)
         #Volta da página da planilha para o dashboard
         self.spreadsheetPage.back_to_dashboard.connect(lambda: self.change_screen(3))
+        self.spreadsheetPage.load_failed.connect(self.on_spreadsheet_load_failed)
 
         #Criação de uma variável para guardar a tela anterior
         self.previous_screen = 0
@@ -553,6 +554,18 @@ class Window(QtWidgets.QWidget):
                 "Erro ao abrir planilha",
                 f"Não foi possível carregar os dados da planilha:\n{exc}",
             )
+
+    def on_spreadsheet_load_failed(self, mensagem: str):
+        QtWidgets.QMessageBox.warning(
+            self,
+            "Erro ao abrir planilha",
+            f"Não foi possível carregar os dados da planilha:\n{mensagem}",
+        )
+
+    def closeEvent(self, event):
+        self.spreadsheetPage.aguardar_carregamentos()
+        super().closeEvent(event)
+
 
 if __name__ == "__main__":
     setup_ia()
