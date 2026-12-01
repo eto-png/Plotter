@@ -190,7 +190,6 @@ class DashboardBuilder:
                    "JOIN produto p ON p.cd_produto = lp.cd_produto ")
             if join:
                 sql += join + " "
-            sql += "GROUP BY dimensao ORDER BY total DESC"
             sql = self._definir_alias_total(sql)
             copia = dict(widget_def)
             titulo_base = str(widget_def.get("titulo", "Vendas")).partition(" por ")[0].strip()
@@ -203,7 +202,13 @@ class DashboardBuilder:
                 titulo_base = re.sub(r"\btop\s*10\b", "Top 5", titulo_base, flags=re.IGNORECASE)
             copia["titulo"] = f"{titulo_base} por {titulo.lower()}"
             copia["requer_tabela"] = chave
-            copia["query"] = dict(widget_def["query"], query_base=sql, group_by="", order_by="", limit=limite)
+            copia["query"] = dict(
+                widget_def["query"],
+                query_base=sql,
+                group_by="dimensao",
+                order_by="total DESC",
+                limit=limite,
+            )
             return copia
         return None
 
