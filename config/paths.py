@@ -1,6 +1,12 @@
+import sys
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+if getattr(sys, 'frozen', False):
+    # Caminho da pasta onde o Plotter.exe está localizado
+    ROOT_DIR = Path(sys.executable).resolve().parent
+else:
+    # Caminho raiz no modo desenvolvimento (VS Code)
+    ROOT_DIR = Path(__file__).resolve().parent.parent
 
 # visuais
 ASSETS_DIR = ROOT_DIR / "assets"
