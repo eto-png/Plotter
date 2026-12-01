@@ -3,6 +3,7 @@ import random
 from PySide6 import QtCore, QtWidgets, QtGui
 
 from config.locales import languages
+from view.components.colors import obter_tema
 
 
 class StepLabel(QtWidgets.QLabel):
@@ -29,10 +30,89 @@ class StepLabel(QtWidgets.QLabel):
     painter = QtGui.QPainter(self)
     painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
     painter.setPen(QtGui.QPen(self.palette().color(QtGui.QPalette.ColorRole.Text), 2))
-    text_width = self.fontMetrics().horizontalAdvance(self.text())
+    metrics = self.fontMetrics()
+    text_width = metrics.horizontalAdvance(self.text())
     end_x = text_width * self._strike_progress
-    y = (self.height() + self.fontMetrics().ascent() - self.fontMetrics().descent()) // 2
+    text_top = (self.height() - metrics.height()) / 2
+    baseline = text_top + metrics.ascent()
+    y = baseline - metrics.strikeOutPos()
     painter.drawLine(0, y, end_x, y)
+    painter.end()
+
+
+class LoadingIndicator(QtWidgets.QWidget):
+  """Indicador circular em arco, inspirado no spinner da tela de referência."""
+
+  def __init__(self):
+    super().__init__()
+    self.setObjectName("stepIndicator")
+    self.setFixedSize(24, 24)
+    self.tema = obter_tema()
+    self._state = "pending"
+    self._rotation = 0
+    self._rotation_animation = QtCore.QPropertyAnimation(self, b"rotation", self)
+    self._rotation_animation.setDuration(900)
+    self._rotation_animation.setStartValue(0)
+    self._rotation_animation.setEndValue(360)
+    self._rotation_animation.setLoopCount(-1)
+    self._rotation_animation.setEasingCurve(QtCore.QEasingCurve.Type.Linear)
+
+  def get_rotation(self) -> int:
+    return self._rotation
+
+  def set_state(self, state: str):
+    if self._state == state:
+      return
+    self._state = state
+    if state == "loading":
+      self._rotation_animation.start()
+    else:
+      self._rotation_animation.stop()
+    self.update()
+
+  def set_rotation(self, rotation: int):
+    self._rotation = rotation % 360
+    self.update()
+
+  rotation = QtCore.Property(int, get_rotation, set_rotation)
+
+  def atualizar_cores_tema(self, nome_tema: str):
+    self.tema = obter_tema(nome_tema)
+    self.update()
+
+  def paintEvent(self, event):
+    painter = QtGui.QPainter(self)
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+
+    if self._state == "loading":
+      rect = QtCore.QRectF(3, 3, self.width() - 6, self.height() - 6)
+      segmentos = 36
+      arco_total = 290
+      for indice in range(segmentos):
+        proporcao = indice / (segmentos - 1)
+        cor_secundaria = self.tema.DESTAQUE_SECUNDARIO
+        cor_principal = self.tema.DESTAQUE_PRINCIPAL
+        cor = QtGui.QColor(
+          int(cor_secundaria.red() + (cor_principal.red() - cor_secundaria.red()) * proporcao),
+          int(cor_secundaria.green() + (cor_principal.green() - cor_secundaria.green()) * proporcao),
+          int(cor_secundaria.blue() + (cor_principal.blue() - cor_secundaria.blue()) * proporcao),
+        )
+        pen = QtGui.QPen(cor, 4.5)
+        pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        inicio = self._rotation + 35 + (indice * arco_total / segmentos)
+        painter.drawArc(rect, int(-inicio * 16), int(-(arco_total / segmentos + 1) * 16))
+    elif self._state == "done":
+      pen = QtGui.QPen(self.palette().color(QtGui.QPalette.ColorRole.Text), 2.5)
+      pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+      pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
+      painter.setPen(pen)
+      caminho = QtGui.QPainterPath()
+      caminho.moveTo(5, 12)
+      caminho.lineTo(10, 17)
+      caminho.lineTo(19, 7)
+      painter.drawPath(caminho)
+
     painter.end()
 
 
@@ -46,10 +126,6 @@ class Loading(QtWidgets.QWidget):
     self.steps_indicators = []
     self.etapas_concluidas: set[int] = set()
     self.etapa_atual: int | None = None
-    self._spinner_frames = ("◐", "◓", "◑", "◒")
-    self._spinner_index = 0
-    self._spinner_timer = QtCore.QTimer(self)
-    self._spinner_timer.timeout.connect(self._animar_spinner)
     self._finalizacao_agendada = False
 
     #Cria o conteudo da pagina
@@ -100,8 +176,6 @@ class Loading(QtWidgets.QWidget):
     self._progress_animation.stop()
     self.progress_bar.setValue(0)
     self.progress_bar.setStyleSheet("")
-    self._spinner_timer.stop()
-    self._spinner_index = 0
     self._finalizacao_agendada = False
     self.etapa_atual = None
 
@@ -136,10 +210,7 @@ class Loading(QtWidgets.QWidget):
       linha.setSpacing(10)
       linha.setContentsMargins(0, 0, 0, 0)
 
-      indicador = QtWidgets.QLabel()
-      indicador.setObjectName("stepIndicator")
-      indicador.setFixedWidth(22)
-      indicador.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+      indicador = LoadingIndicator()
 
       lbl = StepLabel(texto)
       lbl.setObjectName("stepLabel")
@@ -148,22 +219,27 @@ class Loading(QtWidgets.QWidget):
       self.steps_container.addLayout(linha)
       self.steps_indicators.append(indicador)
       self.steps_labels.append(lbl)
+    self.etapa_atual = 0 if self.steps_labels else None
     self._atualizar_indicadores()
 
   def on_step_changed(self, step: int, percentage: int, message: str):
     self._animar_progresso(percentage)
 
-    for i in range(step):
+    # Os callbacks representam os marcos reais da ingestão:
+    # callback 0 = etapa 1, callback 1 = etapa 4 e callback 2 = etapa 6.
+    for i in range(step + 1):
       if 0 <= i < len(self.steps_labels):
         if i not in self.etapas_concluidas:
           self.etapas_concluidas.add(i)
           self._animar_conclusao(i)
 
-    self.etapa_atual = None if percentage >= 100 else step
-    if percentage < 100:
-      self._spinner_timer.start(110)
-    else:
-      self._spinner_timer.stop()
+    proxima_etapa = step + 1
+    self.etapa_atual = (
+      proxima_etapa
+      if percentage < 100 and proxima_etapa < len(self.steps_labels)
+      else None
+    )
+    if percentage >= 100:
       for i in range(len(self.steps_labels)):
         if i not in self.etapas_concluidas:
           self.etapas_concluidas.add(i)
@@ -194,20 +270,14 @@ class Loading(QtWidgets.QWidget):
     animacao.start()
     self.steps_labels[indice]._strike_animation = animacao
 
-  def _animar_spinner(self):
-    if self.etapa_atual is None:
-      return
-    self._spinner_index = (self._spinner_index + 1) % len(self._spinner_frames)
-    self._atualizar_indicadores()
-
   def _atualizar_indicadores(self):
     for indice, indicador in enumerate(self.steps_indicators):
       if indice in self.etapas_concluidas:
-        indicador.setText("✓")
+        indicador.set_state("done")
       elif indice == self.etapa_atual:
-        indicador.setText(self._spinner_frames[self._spinner_index])
+        indicador.set_state("loading")
       else:
-        indicador.clear()
+        indicador.set_state("pending")
 
   def reaplicar_estado_etapas(self):
     """Restaura os riscos após uma reaplicação de estilo da janela."""
