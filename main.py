@@ -26,6 +26,8 @@ from model.services.dashboard_exporter import (
     exportar_dashboard_pdf,
 )
 
+from setup_ia import setup_ia
+
 
 def configure_windows_app_id():
     """Define a identidade usada pelo Windows para agrupar a aplicação na barra."""
@@ -552,6 +554,8 @@ class Window(QtWidgets.QWidget):
             )
 
 if __name__ == "__main__":
+    setup_ia()
+
     configure_windows_app_id()
     app = QtWidgets.QApplication([])
     app.setWindowIcon(QtGui.QIcon(str(ICON_PATH)))
