@@ -162,7 +162,7 @@ languages = {
       },
   
       #Configurações da home
-      "home_title": "Welcome to the Plotter!",
+      "home_title": "Welcome to Plotter!",
       "home_txt": "Drag your sales spreadsheet here or click\n the button to upload it.",
   
       #Configurações do settings
