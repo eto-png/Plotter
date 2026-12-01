@@ -676,10 +676,18 @@ class BarrasV(BaseGrafico):
         # --- CÁLCULO E DESENHO DAS BARRAS VERTICAIS ---
         n_barras = len(self.dados)
         espaco_entre_barras = 35
-        
-        # Calcula a largura disponível por barra. Se houver poucas barras, limita a 75px de largura para ficar elegante
-        largura_calculada = (plot_width - (espaco_entre_barras * (n_barras - 1))) / n_barras
-        largura_barra = min(largura_calculada, 75)
+
+        # Calcula a largura disponível por barra; se houver muitas barras, reduz o espaçamento
+        if n_barras > 1:
+            largura_calculada = (plot_width - (espaco_entre_barras * (n_barras - 1))) / n_barras
+            if largura_calculada < 16:
+                espaco_entre_barras = max(12.0, (plot_width * 0.35) / (n_barras - 1))
+                largura_calculada = (plot_width - (espaco_entre_barras * (n_barras - 1))) / n_barras
+        else:
+            largura_calculada = plot_width
+
+        # Limita a 75px de largura para manter proporção elegante com poucas barras
+        largura_barra = max(8.0, min(largura_calculada, 75.0))
         
         # Recalcula o deslocamento inicial (offset) para centralizar o bloco de barras no meio da tela
         largura_total_real = (largura_barra * n_barras) + (espaco_entre_barras * (n_barras - 1))
@@ -708,31 +716,45 @@ class BarrasV(BaseGrafico):
             barra_rect = QRectF(x, y_topo, largura_barra, altura_barra)
             painter.drawRect(barra_rect)
 
-            # 3. Rótulo Eixo X (Nome do Produto com quebra de linha inteligente)
-            painter.setFont(font_x_labels)
+            # 3. Rótulo Eixo X (quebra em até duas linhas conforme a largura real do slot)
             painter.setPen(tema.TEXTO_PRINCIPAL)
-            
-            nome_cat = str(categoria)
-            limite_caracteres = 13 
 
-            if len(nome_cat) > limite_caracteres and " " in nome_cat:
-                ponto_quebra = nome_cat[:limite_caracteres].rfind(" ")
-                if ponto_quebra == -1:
-                    ponto_quebra = nome_cat.find(" ")
-                
-                linha1 = nome_cat[:ponto_quebra]
-                linha2 = nome_cat[ponto_quebra+1:]
-                
-                # Desenha duas linhas centralizadas abaixo da barra
-                box_cat_L1 = QRectF(x - 20, y_baseline + 8, largura_barra + 40, 16)
-                painter.drawText(box_cat_L1, Qt.AlignmentFlag.AlignCenter, linha1)
-                
-                box_cat_L2 = QRectF(x - 20, y_baseline + 22, largura_barra + 40, 16)
-                painter.drawText(box_cat_L2, Qt.AlignmentFlag.AlignCenter, linha2)
-            else:
-                # Comportamento padrão: uma única linha
-                box_categoria = QRectF(x - 20, y_baseline + 10, largura_barra + 40, 20)
-                painter.drawText(box_categoria, Qt.AlignmentFlag.AlignCenter, nome_cat)
+            nome_cat = str(categoria)
+            largura_rotulo = max(24.0, largura_barra + espaco_entre_barras - 8)
+            x_rotulo = x + (largura_barra - largura_rotulo) / 2
+            altura_disponivel_rotulo = max(24.0, margin_bottom - 14)
+
+            linhas_rotulo = _quebrar_rotulo_em_duas_linhas(
+                nome_cat,
+                font_x_labels,
+                largura_rotulo - 4,
+            )
+
+            altura_max_linha = altura_disponivel_rotulo / max(1, len(linhas_rotulo))
+            fonte_rotulo = QFont(font_x_labels)
+            for linha in linhas_rotulo:
+                candidata = _fonte_que_cabe(linha, fonte_rotulo, largura_rotulo, altura_max_linha)
+                if candidata.pointSize() < fonte_rotulo.pointSize():
+                    fonte_rotulo = candidata
+
+            metricas_rotulo = QFontMetrics(fonte_rotulo)
+            altura_linha = metricas_rotulo.height()
+            painter.setFont(fonte_rotulo)
+
+            y_texto = y_baseline + 8
+            for linha in linhas_rotulo:
+                linha_visivel = metricas_rotulo.elidedText(
+                    linha,
+                    Qt.TextElideMode.ElideRight,
+                    max(1, int(largura_rotulo - 4)),
+                )
+                caixa_rotulo = QRectF(x_rotulo, y_texto, largura_rotulo, altura_linha)
+                painter.drawText(
+                    caixa_rotulo,
+                    Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
+                    linha_visivel,
+                )
+                y_texto += altura_linha
 
             # 4. Valor Numérico no Topo da Barra
             painter.setFont(font_valores_barra)
